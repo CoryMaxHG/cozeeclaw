@@ -14,9 +14,17 @@
   const SNDW = (new URLSearchParams(location.search).get('world') || (PROJECTS[PK] || {}).world) === 'forest' ? 'forest-' : '';
   /* where this world's day and night sounds are: the meadow's birds and crickets, the forest's own, or under the sea a deep rumble with slow currents and runs of bubbles (made on this Mac by a small script, 18 Nov 2026; kept with the ocean world). Rebalanced later that day: it was nearly all deep bass, which small speakers (her monitor's) cannot play, so there it was 10 to 20 dB quieter than the other worlds; the bass is now turned well down and the rest up, so the part every speaker can play matches the meadow and forest. The version before is in _iterations/ocean-sound-before-rebalance-1118. At night the ocean has its own, calmer sound (her pick N1, 18 Nov 2026): the same water, darker and slower, with fewer and lower bubbles; evening is a blend of the two. It is made by make-ocean-night-sound.py beside it (which also holds the two options she did not pick). */
   const SNDP = SNDW ? 'sounds/' + SNDW : (new URLSearchParams(location.search).get('world') || (PROJECTS[PK] || {}).world) === 'ocean' ? 'worlds/ocean-world/ocean-' : 'sounds/';
+  /* Tokyo (Cory's world, 10 Dec 2026): rain on the street instead of birds and crickets. Made right here: soft pink noise with scattered drips, levelled to the other worlds' loudness. */
+  const SNDT = (new URLSearchParams(location.search).get('world') || (PROJECTS[PK] || {}).world) === 'tokyo';
+  const rainBuf = () => { const sr = ac.sampleRate, n = sr * 14, b = ac.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, lp = 0;
+      for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; b0 = .99886 * b0 + w * .0555179; b1 = .99332 * b1 + w * .0750759; b2 = .969 * b2 + w * .153852; b3 = .8665 * b3 + w * .3104856; b4 = .55 * b4 + w * .5329522; b5 = -.7616 * b5 - w * .016898; const p = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .11; b6 = w * .115926; lp += (p - lp) * .35; d[i] = lp; }
+      for (let k = 0; k < 14 * 10; k++) { const at = Math.floor(Math.random() * (n - 2000)), f = 1800 + Math.random() * 3200, a = (.2 + Math.random() * .5) * .5; for (let j = 0; j < 1400; j++) d[at + j] += Math.sin(2 * Math.PI * f * j / sr) * a * Math.exp(-j / 160); }
+      let e = 0; for (let i = 0; i < n; i++) e += d[i] * d[i]; const g = .0065 / Math.sqrt(e / n); for (let i = 0; i < n; i++) d[i] *= g; }
+    return b; };
   const sndMix = { dawn: [1, 0], day: [1, 0], dusk: [.55, .5], night: [0, 1] };      // how much of [day sound, night sound] each time of day gets. Every world's day and night recordings are levelled to the same loudness (-38 LUFS, 18 Nov 2026; all music is at -21), so the mix is the same everywhere and one volume setting sounds alike in every world. Originals from before the levelling are in _iterations/sounds-before-levelling-1118.
   const sndWant = () => SND.on && SND.vol > 0;
-  const sndLoad = () => SND.load || (SND.load = Promise.all(['day', 'night', 'owl'].concat(SNDW ? ['rattle'] : []).map(k => fetch((k === 'owl' ? 'sounds/' : SNDP) + k + '.m4a').then(r => r.arrayBuffer()).then(a => new Promise((ok, no) => ac.decodeAudioData(a, ok, no))).then(b => { SND.buf[k] = b; sndTick(); }))).then(() => true, () => false));
+  const sndLoad = () => SND.load || (SND.load = SNDT ? Promise.resolve().then(() => { SND.buf.day = SND.buf.night = rainBuf(); sndTick(); return true; }) : Promise.all(['day', 'night', 'owl'].concat(SNDW ? ['rattle'] : []).map(k => fetch((k === 'owl' ? 'sounds/' : SNDP) + k + '.m4a').then(r => r.arrayBuffer()).then(a => new Promise((ok, no) => ac.decodeAudioData(a, ok, no))).then(b => { SND.buf[k] = b; sndTick(); }))).then(() => true, () => false));
   function sndTick() { const want = sndWant(); if (!want && !SND.out) return;             // nothing has played yet and nothing should: leave it all asleep
     /* the sound engine can be left dead after the Mac sleeps or the speakers change (the app stayed open overnight on 18 Nov 2026 and every world was silent though sound was on at full): its clock stops, or it keeps running into an output that is gone.
        So: after a long gap between checks (the Mac slept), or when the clock has not moved for 4 seconds, the engine is thrown away and a new one made; the recordings already loaded are kept. */
@@ -26,8 +34,8 @@
     const on = document.querySelector('#tod button[data-t][aria-pressed="true"]'); if (ac.state !== 'running' || (!on && !SND.out)) return;      /* not until the world has said what time of day it is, or night would open on birds */                          // a browser may hold sound back until the first click; the Mac app does not
     const first = !SND.out; if (first) { SND.out = ac.createGain(); SND.out.gain.value = 0; SND.out.connect(ac.destination); ['day', 'night'].forEach(k => { const g = ac.createGain(); g.gain.value = 0; g.connect(SND.out); SND.bed[k] = { g, next: 0 }; }); }
     const now = ac.currentTime, mix = sndMix[on ? on.dataset.t : 'day'] || sndMix.day;
-    if (first) { SND.out.gain.value = want ? sndGain() : 0; ['day', 'night'].forEach((k, i) => { SND.bed[k].g.gain.value = mix[i]; }); }      /* opening: at full level from the first moment, no slow fade */
-    SND.out.gain.setTargetAtTime(want ? sndGain() : 0, now, want ? (SND.drag ? .06 : .9) : .3);
+    if (first) { SND.out.gain.value = want && !window.TK_QUIET ? sndGain() : 0; ['day', 'night'].forEach((k, i) => { SND.bed[k].g.gain.value = mix[i]; }); }      /* opening: at full level from the first moment, no slow fade */
+    SND.out.gain.setTargetAtTime(want && !window.TK_QUIET ? sndGain() : 0, now, want ? (SND.drag ? .06 : .9) : .3);
     ['day', 'night'].forEach((k, i) => { const bed = SND.bed[k], buf = SND.buf[k]; bed.g.gain.setTargetAtTime(mix[i], now, 1.3);
       if (!buf || !want || !mix[i] || now < bed.next - 20) return;                        // each pass of a recording is lined up well before the one playing ends (a window in the background checks less often), and fades in over its tail
       const open = !bed.next, at = Math.max(bed.next, now + .02), d = buf.duration, s = ac.createBufferSource(), e = ac.createGain(); s.buffer = buf; s.connect(e).connect(bed.g);
@@ -49,6 +57,8 @@
   /* never open on the song heard last time: it goes to the back of the line. Kept per set of music, so the meadow and the forest, which share the lo-fi songs, share it too (her ask, 20 Nov 2026) */
   MUS.key = 'cozy-music-last-' + MUS.dir; try { const k = MUS.list.findIndex(s => s[0] === localStorage.getItem(MUS.key)); if (k >= 0) MUS.list.push(MUS.list.splice(k, 1)[0]); } catch (e) {}
   try { MUS.on = localStorage.getItem('meadow-music') === 'on'; } catch (e) {}
+  /* Cory asked for no background music (10 Dec 2026): it never starts, and its buttons are hidden. Flip NO_MUSIC to false to bring it back. */
+  const NO_MUSIC = true; if (NO_MUSIC) MUS.on = false;
   /* the nature sounds and the music each have their own loudness (two sliders in the glass bar); the music starts at whatever the single slider was set to before */
   MUS.vol = SND.vol; try { const v = parseFloat(localStorage.getItem('cozy-music-volume')); if (v >= 0 && v <= 100) MUS.vol = v; } catch (e) {}
   const musGain = () => Math.pow(MUS.vol / 100, 1.6) * 1.8;
@@ -64,7 +74,7 @@
   const musShow = () => [['mus', MUS.on], ['wbmus', MUS.on]].forEach(([id, on]) => { const b = $(id), say = on ? 'Music on' : 'Music off'; b.setAttribute('aria-pressed', on); b.dataset.tip = say; b.removeAttribute('title'); keyShow(); const nx = $('musnext'); if (nx) { nx.dataset.tip = MUS.on ? 'Next song · now playing “' + MUS.list[MUS.at][1] + '”' : 'Play the next song'; document.dispatchEvent(new Event('tipchange')); } const mv = $('musvol'); if (mv) { mv.value = MUS.vol; mv.style.setProperty('--v', MUS.vol + '%'); } });      // the top bar and the glass controls show Cozeeclaw's own tooltips (part 7), which read data-tip
   /* the little M key at the end of the sound group stands for both sounds at once: it looks pressed while both are off, and clicking it is the same as pressing M. The two buttons before it each switch only their own sound. */
   function keyShow() { const k = $('sndm'); if (!k) return; const muted = !SND.on && !MUS.on; k.setAttribute('aria-pressed', muted); k.dataset.tip = (muted ? 'Unmute both' : 'Mute both') + ' (' + keyLabel('mute') + ')'; k.removeAttribute('title'); k.onclick = k.onclick || (() => muteFlip()); }
-  const musFlip = () => { MUS.on = !MUS.on; if (MUS.on && !MUS.vol) MUS.vol = 60; sndSave(); sndShow(); musShow(); musTick(); };
+  const musFlip = () => { if (NO_MUSIC) { MUS.on = false; return musShow(); } MUS.on = !MUS.on; if (MUS.on && !MUS.vol) MUS.vol = 60; sndSave(); sndShow(); musShow(); musTick(); };
   $('mus').onclick = $('wbmus').onclick = musFlip;
   /* the worlds ask this to know whether music is actually playing right now (on, and not held back by the browser), so the kitten or the octopus can go and DJ at its booth */
   UI.musicOn = () => !!(MUS.on && MUS.el && !MUS.el.paused && MUS.el.src);
@@ -83,18 +93,19 @@
       if (on && !chosen && UI.musicOn() && !B.classList.contains('wb')) { b.style.left = x + 'px'; b.style.top = y + 'px'; b.classList.add('on'); last = now; }
       else if (b.classList.contains('on') && !inB && now - last > 300) b.classList.remove('on'); }; }      /* a short grace, so the cursor can travel from the DJ up onto the bubble */      /* clicking the DJ booth in a world: start the music, or on to the next song */
   /* the next-song button under the music slider: on to the next song in the line (turning the music on if it was off) */
-  $('musnext').onclick = () => { MUS.at = (MUS.at + 1) % MUS.list.length; if (MUS.el) { MUS.el.pause(); MUS.el.removeAttribute('src'); } if (MUS.on) { if (MUS.el) musPlay(); musShow(); } else musFlip(); };
+  $('musnext').onclick = () => { if (NO_MUSIC) return; MUS.at = (MUS.at + 1) % MUS.list.length; if (MUS.el) { MUS.el.pause(); MUS.el.removeAttribute('src'); } if (MUS.on) { if (MUS.el) musPlay(); musShow(); } else musFlip(); };
   /* M is mute, from any view: it silences the meadow's sounds AND the music, and M again brings back exactly what was on before. It does not touch the little touch and key sounds (part 13): those stay.
      It works by switching the two buttons themselves off and on, so they always show the truth; what was on is remembered in this browser, so a mute survives a reload.
      (Inside a prototype there is no sound button on screen, so M is the only way to quieten the meadow from there.) */
   try { SND.was = JSON.parse(localStorage.getItem('meadow-muted') || 'null'); } catch (e) {}
-  const muteFlip = () => { if (SND.on || MUS.on) { SND.was = [SND.on, MUS.on]; SND.on = MUS.on = false; } else { const w = Array.isArray(SND.was) ? SND.was : [true, false]; SND.on = !!w[0]; MUS.on = !!w[1]; if (!SND.on && !MUS.on) SND.on = true; SND.was = null; if (!SND.vol) SND.vol = 60; if (!MUS.vol) MUS.vol = 60; }
+  const muteFlip = () => { if (SND.on || MUS.on) { SND.was = [SND.on, MUS.on]; SND.on = MUS.on = false; } else { const w = Array.isArray(SND.was) ? SND.was : [true, false]; SND.on = !!w[0]; MUS.on = !NO_MUSIC && !!w[1]; if (!SND.on && !MUS.on) SND.on = true; SND.was = null; if (!SND.vol) SND.vol = 60; if (!MUS.vol) MUS.vol = 60; }
     try { localStorage.setItem('meadow-muted', JSON.stringify(SND.was || null)); } catch (e) {} sndSave(); sndShow(); musShow(); prime(); sndTick(); musTick(); };
   addEventListener('keydown', e => { if (isKey(e, 'mute') && !e.repeat && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '') && !(e.target && e.target.isContentEditable)) muteFlip(); });      // the prototype passes M up to this page too (part 12)
-  const sndShow = () => { const b = $('snd'), s = $('sndvol'); b.setAttribute('aria-pressed', SND.on); b.dataset.tip = SND.on ? 'Nature sounds on' : 'Nature sounds off'; b.removeAttribute('title'); keyShow(); s.value = SND.vol; s.style.setProperty('--v', SND.vol + '%'); };
+  const sndShow = () => { const b = $('snd'), s = $('sndvol'); b.setAttribute('aria-pressed', SND.on); b.dataset.tip = (SNDT ? 'Rain sounds ' : 'Nature sounds ') + (SND.on ? 'on' : 'off'); b.removeAttribute('title'); keyShow(); s.value = SND.vol; s.style.setProperty('--v', SND.vol + '%'); };
   const sndSave = () => { try { localStorage.setItem('meadow-sound', SND.on ? 'on' : 'off'); localStorage.setItem('meadow-volume', SND.vol); localStorage.setItem('meadow-music', MUS.on ? 'on' : 'off'); localStorage.setItem('cozy-music-volume', MUS.vol); } catch (e) {} };
   $('snd').onclick = () => { SND.on = !SND.on; if (SND.on && !SND.vol) SND.vol = 60; sndSave(); sndShow(); prime(); sndTick(); };
   $('sndvol').oninput = e => { SND.vol = +e.target.value; SND.drag = true; sndSave(); sndShow(); prime(); sndTick(); }; $('sndvol').onchange = () => { SND.drag = false; };
   $('musvol').oninput = e => { MUS.vol = +e.target.value; SND.drag = true; sndSave(); musShow(); musTick(); }; $('musvol').onchange = () => { SND.drag = false; };      // the slider is how loud everything is: the meadow's sounds and the music
+  if (NO_MUSIC) [$('mus') && $('mus').closest('.sv'), $('wbmus')].forEach(el => { if (el) el.style.display = 'none'; });
   sndShow(); musShow(); sndTick(); { const soon = setInterval(() => { sndTick(); if (SND.out) clearInterval(soon); }, 60); } setInterval(sndTick, 500);      /* checked often until it has started */
    setInterval(musTick, 120); addEventListener('pointerdown', () => setTimeout(() => { sndTick(); musTick(); }, 0));

@@ -13,6 +13,8 @@ Run:  python3 serve.py        then open  http://localhost:8600/cozeeclaw/
 Only listens on this computer (127.0.0.1).
 """
 import http.server, os, sys, urllib.request, urllib.error, mimetypes, shutil, json
+import terminals      # Cory's Terminal to-dos (Tokyo world)
+import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo world)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -1093,6 +1095,16 @@ def api(h, method, path, body):
     from urllib.parse import urlparse, parse_qs
     u = urlparse(path)
     pk = (parse_qs(u.query).get('p') or [body.get('p', '')])[0]
+    if u.path == '/api/signoff':                             # is today's QA sign-off open and not signed by Cory? (signoff.py)
+        return 200, signoff.status()
+    if method == 'POST' and u.path == '/api/signoff/open':   # Goku clicked: open the sign-off page in the browser
+        signoff.open_page(); return 200, {'ok': True}
+    if method == 'POST' and u.path == '/api/signoff/check':  # look again now
+        signoff.check_soon(0); return 200, {'ok': True}
+    if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
+        return 200, {'windows': terminals.listing()}
+    if method == 'POST' and u.path == '/api/termact':        # show / resume / done / close one Terminal window
+        return terminals.act(body.get('id'), str(body.get('act') or ''))
     if u.path == '/api/prefs':                              # her default model (Model and mode card · Make default)
         if method == 'POST' and body.get('default_model') in MODELS:
             PREFS['default_model'] = body['default_model']
@@ -1152,6 +1164,53 @@ def api(h, method, path, body):
                 if x.get('key') == key:
                     x['name'], x['short'] = name, short
         return 200, {'key': key, 'name': name}
+    if method == 'POST' and u.path == '/api/terminal':      # Cory's Terminal + Daily buttons (Tokyo world, 10 Dec 2026): opens Terminal windows running Claude. The daily prompts live in daily.json beside this file.
+        import shlex
+        def term(line):
+            line = line.replace('\\', '\\\\').replace('"', '\\"')
+            subprocess.Popen(['osascript', '-e', 'tell application "Terminal" to do script "' + line + '"', '-e', 'tell application "Terminal" to activate'])
+        which = str(body.get('daily') or '')
+        if body.get('menu') is not None:                 # ⌨ Terminal dropdown (Cory's Jam, 11 Dec 2026): open, start Claude, type the prompt in, leave Enter to him
+            try:
+                cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
+                m = (cfg.get('menu') or [])[int(body.get('menu'))]
+            except Exception:
+                return 400, {'error': 'That menu item is missing from daily.json'}
+            text = m.get('text') if m.get('text') is not None else ((cfg.get('prompts') or [])[int(m.get('prompt', 0))].get('text', ''))
+            os.makedirs(os.path.join(ROOT, 'data', 'daily'), exist_ok=True)
+            f = os.path.join(ROOT, 'data', 'daily', 'menu-%d-%d.txt' % (int(body.get('menu')), int(time.time() * 1000)))
+            open(f, 'w').write(text)
+            ti, folder = shlex.quote(os.path.join(ROOT, 'typein.py')), shlex.quote(os.path.expanduser(cfg.get('folder') or '~'))
+            if m.get('shell'):
+                term('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + ' --now')
+            else:
+                term('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + ' -- ' + cfg.get('claude', 'claude'))
+            return 200, {'ok': True}
+        if not which:
+            term('cd ' + shlex.quote(PROJECTS.get(pk) or os.path.expanduser('~')) + ' && claude')
+            return 200, {'ok': True}
+        try:
+            cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
+        except Exception:
+            return 400, {'error': 'daily.json is missing or broken'}
+        folder = shlex.quote(os.path.expanduser(cfg.get('folder') or '~'))
+        if which == 'login':
+            term('cd ' + folder + ' && ' + cfg.get('login', ''))
+            return 200, {'ok': True}
+        prompts = cfg.get('prompts') or []
+        picks = range(len(prompts)) if which == 'all' else [int(which)] if which.isdigit() and int(which) < len(prompts) else []
+        os.makedirs(os.path.join(ROOT, 'data', 'daily'), exist_ok=True)
+        for i in picks:
+            f = os.path.join(ROOT, 'data', 'daily', str(i) + '.txt')
+            open(f, 'w').write(prompts[i].get('text', ''))
+            term('cd ' + folder + ' && ' + cfg.get('claude', 'claude') + ' "$(cat ' + shlex.quote(f) + ')"')
+        return 200, {'ok': bool(picks), 'opened': len(picks)}
+    if u.path == '/api/daily':                               # the names on the ☀ Daily menu
+        try:
+            cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
+            return 200, {'prompts': [p.get('name', 'Prompt') for p in cfg.get('prompts') or []], 'login': bool(cfg.get('login')), 'loginLabel': cfg.get('login_label', ''), 'menu': [{'name': m.get('name', 'Prompt'), 'icon': m.get('icon', ''), 'shell': bool(m.get('shell'))} for m in cfg.get('menu') or []]}
+        except Exception:
+            return 200, {'prompts': [], 'login': False}
     if method == 'POST' and u.path == '/api/newproject':    # "New project" in the project menu: makes the folder, adds the project to settings.json, and shows it without a restart
         name = ' '.join(str(body.get('name') or '').split())[:60]
         if not name:
@@ -1405,4 +1464,6 @@ if __name__ == '__main__':
     class Server(http.server.ThreadingHTTPServer):
         request_queue_size = 256      # a prototype asks for dozens of files at once; the default line of 5 turned the rest away
         daemon_threads = True
+    terminals.start(DATA)
+    signoff.start(DATA)
     Server(('127.0.0.1', PORT), Handler).serve_forever()

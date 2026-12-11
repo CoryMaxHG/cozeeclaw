@@ -1,0 +1,143 @@
+"""Release sign-off alarm (Tokyo world, 11 Dec 2026).
+
+On a release day a bot posts a "sign-off window is open" message in a Slack channel, and replies in its thread once the
+approver signs ("<approver> approved the release" / "<approver> blocked the release"). While today's window is open
+and nobody has signed, Goku charges a Spirit Bomb on the street (signoff.js); clicking him opens the sign-off page.
+
+Everything specific to one team (page URL, channel, bot phrases, approver) lives in data/signoff-config.json, which
+stays on this Mac (data/ is gitignored). Without that file the alarm is off. Keys:
+  url, channel_id, channel_name, open_phrase, approver
+The sign-off page needs a browser login, so this asks a headless Claude (Haiku, Slack tools only) to read the thread:
+every 10 minutes from 6:00 to 18:00, and not again that day once someone has signed. Nothing opens on screen.
+"""
+import datetime, json, os, re, shutil, subprocess, threading, time
+
+EVERY = 600                 # seconds between looks while the window may be open
+HOURS = (6, 18)             # local hours to look in
+TOOLS = ['mcp__claude_ai_Slack__slack_search_public_and_private', 'mcp__claude_ai_Slack__slack_read_thread']
+PROMPT = """In Slack channel #{channel_name} (ID {channel_id}), find the newest bot message containing '{open_phrase}': call slack_search_public_and_private with keywords ["\\"{open_phrase}\\""], include_bots true, sort "timestamp", limit 1, include_context false. Then read its thread with slack_read_thread (channel_id {channel_id}, that message_ts, response_format "concise").
+Reply with ONLY one line of JSON and nothing else:
+{{"title": "<the message text before the first colon, e.g. Release Thursday, Dec 10>", "ts": "<message ts>", "cory": "approved" | "blocked" | null}}
+"cory" is "approved" if a thread reply says "{approver} approved the release", "blocked" if one says "{approver} blocked", else null."""
+
+_cfg = {}
+
+
+def _config():
+    return _cfg if _cfg.get('url') and _cfg.get('channel_id') else None
+
+
+_lock = threading.Lock()
+_state = {}
+_file = None
+_run_dir = None
+
+
+def _today():
+    d = datetime.datetime.now()
+    return d.date().isoformat(), f"{d.strftime('%A')}, {d.strftime('%b')} {d.day}"      # e.g. "Friday, Dec 11"
+
+
+def _save():
+    try:
+        with open(_file, 'w') as f:
+            json.dump(_state, f)
+    except Exception:
+        pass
+
+
+def check():
+    """Look once (never two at a time). Keeps the last good answer if this look fails."""
+    if not _config() or not _lock.acquire(blocking=False):
+        return
+    try:
+        prompt = PROMPT.format(**{k: _cfg.get(k, '') for k in ('channel_name', 'channel_id', 'open_phrase', 'approver')})
+        claude = shutil.which('claude') or '/opt/homebrew/bin/claude'
+        p = subprocess.run([claude, '-p', '--model', 'haiku', '--allowedTools', *TOOLS, '--', prompt], cwd=_run_dir,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
+        m = re.findall(r'\{[^{}]*"title"[^{}]*\}', p.stdout or '')
+        if not m:
+            _state.update(ok=False, error=(p.stdout or p.stderr or '')[-300:], checked=time.time())
+            return _save()
+        got = json.loads(m[-1])
+        day, label = _today()
+        is_today = str(got.get('title') or '').strip().endswith(label)
+        cory = got.get('cory') if got.get('cory') in ('approved', 'blocked') else None
+        _state.clear()
+        _state.update(ok=True, day=day, title=got.get('title'), ts=got.get('ts'), open=is_today,
+                      signed=bool(is_today and cory), decision=cory if is_today else None, checked=time.time())
+        _save()
+    except Exception as e:
+        _state.update(ok=False, error=str(e)[-300:], checked=time.time())
+        _save()
+    finally:
+        _lock.release()
+
+
+def _loop():
+    while True:
+        day, _ = _today()
+        hour = datetime.datetime.now().hour
+        done_today = _state.get('day') == day and _state.get('signed')
+        if HOURS[0] <= hour < HOURS[1] and not done_today:
+            check()
+        time.sleep(EVERY)
+
+
+def check_soon(*delays):
+    for d in delays:
+        threading.Timer(d, check).start()
+
+
+def status():
+    day, _ = _today()
+    s = dict(_state)
+    if s.get('day') != day:                                  # yesterday's answer says nothing about today
+        s.update(open=False, signed=False, decision=None)
+    s['url'] = (_config() or {}).get('url')
+    s['approver'] = _cfg.get('approver') or ''
+    s['configured'] = bool(_config())
+    return s
+
+
+_watching = threading.Event()
+
+
+def _watch(minutes=20, every=30):
+    """After the approver opens the page, look every 30 s (for up to 20 min) so Goku throws within about a minute of Approve."""
+    try:
+        end = time.time() + minutes * 60
+        while time.time() < end:
+            time.sleep(every)
+            check()
+            if _state.get('day') == _today()[0] and _state.get('signed'):
+                break
+    finally:
+        _watching.clear()
+
+
+def open_page():
+    if not _config():
+        return
+    subprocess.Popen(['open', _cfg['url']])
+    if not _watching.is_set():
+        _watching.set()
+        threading.Thread(target=_watch, daemon=True, name='signoff-watch').start()
+
+
+def start(data_dir):
+    global _file, _run_dir
+    _file = os.path.join(data_dir, 'signoff.json')
+    _run_dir = os.path.join(data_dir, 'signoff-run')
+    os.makedirs(_run_dir, exist_ok=True)
+    try:
+        with open(os.path.join(data_dir, 'signoff-config.json')) as f:
+            _cfg.update(json.load(f))
+    except Exception:
+        pass                                                  # no config: the alarm stays off
+    try:
+        with open(_file) as f:
+            _state.update(json.load(f))
+    except Exception:
+        pass
+    threading.Thread(target=_loop, daemon=True, name='signoff').start()
