@@ -3,7 +3,11 @@
    so a name made in one part can be used in any other, and the order of the files matters. Edit the part that owns what you are changing. */
   /* ---- workbench: step into one prototype; its versions are the tabs ---- */
   const flip = (from, to) => `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width},${from.height / to.height})`;
-  function show(fi, vid) { if (op) { op = null; renderOpts(); } setTimeout(renderExp, 0); const f = F[fi], v = f.versions.find(x => x.id === vid) || f.versions[0], c = chatFor(f.id, v.id); wb = { f: fi, v: v.id };
+  /* the version you were last looking at is remembered per prototype, so stepping back in (or reopening the app) lands on it, not on V1 (her note, 9 Dec 2026) */
+  const lastVers = () => { try { return JSON.parse(localStorage.getItem('meadow-lastver')) || {}; } catch (e) { return {}; } };
+  function rememberVer(fid, vid) { try { const m = lastVers(); m[PK + '|' + fid] = vid; localStorage.setItem('meadow-lastver', JSON.stringify(m)); } catch (e) {} }
+  const lastVer = fi => F[fi] && lastVers()[PK + '|' + F[fi].id];
+  function show(fi, vid) { if (op) { op = null; renderOpts(); } setTimeout(renderExp, 0); const f = F[fi], v = f.versions.find(x => x.id === vid) || f.versions[0], c = chatFor(f.id, v.id); wb = { f: fi, v: v.id }; rememberVer(f.id, v.id);
     frame.style.backgroundImage = `url(${(f.thumbs && f.thumbs[v.id]) || f.thumb})`; $('wbopen').href = via(f.url(v.id));
     const dot = x => { if (true) return ''; const xc = chatFor(f.id, x.id); return xc && DOTC[xc.state] ? `<b style="--c:${DOTC[xc.state]}"></b>` : ''; };
     $('wbtabs').innerHTML = `<span class="famname">${f.name}</span>` + f.versions.map(x => `<button data-v="${x.id}" ${x.name ? `data-tip="${esc(x.name)}" aria-label="${esc(x.code + ": " + x.name)}"` : ""} aria-pressed="${x.id === v.id}">${x.code}${dot(x)}</button>`).join('');      /* a prototype with one version shows its version pill too (V1), so the bar reads the same everywhere (her note, 19 Nov 2026) */
@@ -33,7 +37,7 @@
   function saveWb() { if (restoring) return; try { if (wb === null) return sessionStorage.removeItem('meadow-wb'); let hash = ''; try { hash = protoIf.contentWindow.location.hash; } catch (e) {} sessionStorage.setItem('meadow-wb', JSON.stringify({ p: PK, f: F[wb.f].id, v: wb.v, full: B.classList.contains('full'), hash })); } catch (e) {} }
   addEventListener('beforeunload', saveWb); addEventListener('pagehide', saveWb); setInterval(saveWb, 1000);
   let leaveT = 0, leaveEnd = null;
-  function enter(fi, vid, instant) { if (wb !== null || !F[fi]) return; if (leaveEnd) { clearTimeout(leaveT); leaveEnd(); } const from = UI.famRect(fi); B.classList.add('wb'); frame.classList.add('on'); const cur = show(fi, vid); fitBp(); setTimeout(fitBp, 0);
+  function enter(fi, vid, instant) { if (wb !== null || !F[fi]) return; if (leaveEnd) { clearTimeout(leaveT); leaveEnd(); } const from = UI.famRect(fi); B.classList.add('wb'); frame.classList.add('on'); const cur = show(fi, vid || lastVer(fi)); fitBp(); setTimeout(fitBp, 0);
     if (instant) { frame.style.backgroundImage = 'none'; ifr.classList.add('ready'); }
     if (!from || instant) return load(cur); const to = frame.getBoundingClientRect();
     frame.animate([{ transform: flip(from, to), borderRadius: '60px' }, { transform: 'none', borderRadius: '22px' }], { duration: 560, easing: 'cubic-bezier(.2,.85,.25,1)' }); sfx('open'); setTimeout(() => load(cur), 580); }      /* the sound of stepping in (part 13) is timed to this zoom */
