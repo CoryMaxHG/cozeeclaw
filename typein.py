@@ -5,10 +5,12 @@ It forks a small typist and then becomes the given command (so Claude is still t
 stays in the foreground process group (a background job gets EIO from the terminal), waits until the program in the foreground (Claude) has switched the terminal to raw mode, gives it a moment
 to draw its input box, then pushes the text into the terminal's input with TIOCSTI, as if it were typed.
 With --now and no command, it types right away into the shell prompt instead (for the logins) and exits.
+With --enter it also presses Enter afterwards (Cory's Jam, 13 Dec 2026): the prompt starts, the login runs. An empty FILE
+with --enter just presses Enter once the program is waiting for keys (Infisical's region question: the US is the first answer).
 """
 import fcntl, os, signal, sys, termios, time
 
-def typist(path, now):
+def typist(path, now, enter=False):
     text = open(path, encoding='utf-8').read().strip('\n')
     try:
         os.remove(path)
@@ -29,19 +31,22 @@ def typist(path, now):
     for b in text.replace('\r', '').replace('\n', ' ').encode('utf-8'):
         fcntl.ioctl(fd, termios.TIOCSTI, bytes([b]))
         time.sleep(.003)                    # one key at a time, so it reads as typing, not a paste
+    if enter:
+        time.sleep(.7 if text else 0)       # a separate key press, so Claude takes it as "send", not as part of the text
+        fcntl.ioctl(fd, termios.TIOCSTI, b'\r')
 
 if __name__ == '__main__':
     args = sys.argv[1:]
     cmd = args[args.index('--') + 1:] if '--' in args else []
-    path, now = args[0], '--now' in args
+    path, now, enter = args[0], '--now' in args, '--enter' in args[:args.index('--') if '--' in args else len(args)]
     if not cmd:
-        typist(path, True)
+        typist(path, True, enter)
         sys.exit(0)
     if os.fork() == 0:
         for sg in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGHUP):
             signal.signal(sg, signal.SIG_IGN)
         try:
-            typist(path, now)
+            typist(path, now, enter)
         finally:
             os._exit(0)
     os.execvp(cmd[0], cmd)

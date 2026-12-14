@@ -1103,6 +1103,14 @@ def api(h, method, path, body):
         signoff.check_soon(0); return 200, {'ok': True}
     if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
         return 200, {'windows': terminals.listing()}
+    if method == 'POST' and u.path == '/api/termcheck':      # 🧹 Check windows (Cory's Jam, 13 Dec 2026): close every finished one, count the ones that need him
+        return 200, terminals.check_all()
+    if u.path == '/api/termbrief':                          # Talk panel (Cory's Jam 70ca1a69, 13 Dec 2026): what a window is doing + the one thing it needs from him
+        return terminals.brief((parse_qs(u.query).get('id') or [''])[0])
+    if method == 'POST' and u.path == '/api/termreply':      # his answer, typed (or said) in Cozeeclaw, goes to that window's Claude
+        return terminals.reply(body.get('id'), body.get('text'))
+    if u.path == '/api/termsearch':                         # 🔍 Find (Cory's Jam b13006bc, 13 Dec 2026): which window is about X
+        return 200, terminals.search((parse_qs(u.query).get('q') or [''])[0])
     if method == 'POST' and u.path == '/api/termact':        # show / resume / done / close one Terminal window
         return terminals.act(body.get('id'), str(body.get('act') or ''))
     if u.path == '/api/prefs':                              # her default model (Model and mode card · Make default)
@@ -1170,22 +1178,42 @@ def api(h, method, path, body):
             line = line.replace('\\', '\\\\').replace('"', '\\"')
             subprocess.Popen(['osascript', '-e', 'tell application "Terminal" to do script "' + line + '"', '-e', 'tell application "Terminal" to activate'])
         which = str(body.get('daily') or '')
-        if body.get('menu') is not None:                 # ⌨ Terminal dropdown (Cory's Jam, 11 Dec 2026): open, start Claude, type the prompt in, leave Enter to him
+        def term_id(line):                               # open it and say which window it is (the ⌨ menu tracks each run)
+            line = line.replace('\\', '\\\\').replace('"', '\\"')
+            r = subprocess.run(['osascript', '-e', 'tell application "Terminal"\nset t to do script "' + line + '"\nactivate\nreturn id of front window\nend tell'], capture_output=True, text=True, timeout=15)
+            return (r.stdout or '').strip()
+        def open_item(cfg, i):                           # ⌨ Terminal dropdown (Cory's Jams, 11 + 13 Dec 2026): open it, type it in, press Enter
+            m = (cfg.get('menu') or [])[i]
+            text = m.get('text') if m.get('text') is not None else ((cfg.get('prompts') or [])[int(m.get('prompt', 0))].get('text', '')) if m.get('prompt') is not None else ''
+            os.makedirs(os.path.join(ROOT, 'data', 'daily'), exist_ok=True)
+            f = os.path.join(ROOT, 'data', 'daily', 'menu-%d-%d.txt' % (i, int(time.time() * 1000)))
+            open(f, 'w').write(text or '')
+            ti, folder = shlex.quote(os.path.join(ROOT, 'typein.py')), shlex.quote(os.path.expanduser(cfg.get('folder') or '~'))
+            enter = ' --enter' if m.get('enter', True) else ''
+            if m.get('shell'):                           # typed at the shell prompt (a login)
+                wid = term_id('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + ' --now' + enter)
+            elif m.get('run'):                           # a program of its own; Enter answers its first question
+                wid = term_id('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + enter + ' -- ' + m['run'])
+            else:                                        # Claude, with the prompt typed in and sent
+                wid = term_id('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + enter + ' -- ' + cfg.get('claude', 'claude'))
+                terminals.track(m.get('name', 'Prompt'), wid)
+            return wid
+        if body.get('menuAll'):                          # ▶ Run all: every Claude item on the menu at once
             try:
                 cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
-                m = (cfg.get('menu') or [])[int(body.get('menu'))]
+            except Exception:
+                return 400, {'error': 'daily.json is missing or broken'}
+            picks = [i for i, m in enumerate(cfg.get('menu') or []) if not m.get('shell') and not m.get('run') and not m.get('skipRunAll')]   # skipRunAll: Cory 14 Dec 2026, HyperFrames waits until the morning checks are done
+            for i in picks:
+                open_item(cfg, i)
+            return 200, {'ok': True, 'opened': len(picks)}
+        if body.get('menu') is not None:
+            try:
+                cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
+                (cfg.get('menu') or [])[int(body.get('menu'))]
             except Exception:
                 return 400, {'error': 'That menu item is missing from daily.json'}
-            text = m.get('text') if m.get('text') is not None else ((cfg.get('prompts') or [])[int(m.get('prompt', 0))].get('text', ''))
-            os.makedirs(os.path.join(ROOT, 'data', 'daily'), exist_ok=True)
-            f = os.path.join(ROOT, 'data', 'daily', 'menu-%d-%d.txt' % (int(body.get('menu')), int(time.time() * 1000)))
-            open(f, 'w').write(text)
-            ti, folder = shlex.quote(os.path.join(ROOT, 'typein.py')), shlex.quote(os.path.expanduser(cfg.get('folder') or '~'))
-            if m.get('shell'):
-                term('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + ' --now')
-            else:
-                term('cd ' + folder + ' && python3 ' + ti + ' ' + shlex.quote(f) + ' -- ' + cfg.get('claude', 'claude'))
-            return 200, {'ok': True}
+            return 200, {'ok': True, 'window': open_item(cfg, int(body.get('menu')))}
         if not which:
             term('cd ' + shlex.quote(PROJECTS.get(pk) or os.path.expanduser('~')) + ' && claude')
             return 200, {'ok': True}
@@ -1208,7 +1236,12 @@ def api(h, method, path, body):
     if u.path == '/api/daily':                               # the names on the ☀ Daily menu
         try:
             cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
-            return 200, {'prompts': [p.get('name', 'Prompt') for p in cfg.get('prompts') or []], 'login': bool(cfg.get('login')), 'loginLabel': cfg.get('login_label', ''), 'menu': [{'name': m.get('name', 'Prompt'), 'icon': m.get('icon', ''), 'shell': bool(m.get('shell'))} for m in cfg.get('menu') or []]}
+            menu, runs = cfg.get('menu') or [], terminals.runs()
+            signed = terminals.logins(menu, force=parse_qs(u.query).get('fresh') == ['1'])
+            return 200, {'prompts': [p.get('name', 'Prompt') for p in cfg.get('prompts') or []], 'login': bool(cfg.get('login')), 'loginLabel': cfg.get('login_label', ''),
+                         'menu': [{'name': m.get('name', 'Prompt'), 'icon': m.get('icon', ''), 'shell': bool(m.get('shell') or m.get('run')),
+                                   'signedIn': signed.get(m.get('name')) if m.get('check') else None, 'why': (terminals._login.get(m.get('name')) or {}).get('why', '') if m.get('check') else '', 'checks': bool(m.get('check')),
+                                   'run': runs.get(m.get('name')) if not (m.get('shell') or m.get('run')) else None} for m in menu]}
         except Exception:
             return 200, {'prompts': [], 'login': False}
     if method == 'POST' and u.path == '/api/newproject':    # "New project" in the project menu: makes the folder, adds the project to settings.json, and shows it without a restart

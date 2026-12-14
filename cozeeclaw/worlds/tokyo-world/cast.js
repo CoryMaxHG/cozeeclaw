@@ -143,7 +143,7 @@ window.ANIME_CAST = (function () {
       C('Cha Hae-in', 'short', '#ffd23a', '#8a5a2a', 'hero', '#e8ecf0', '#3a5aa8', ['sword'], 'smile', '#ffd23e'),
     ],
     'Pokémon': [
-      C('Ash', 'spiky', '#1e1e2a', '#5a3a2a', 'jacket', '#3a6ad8', '#3a6ad8', [], 'grin', '#ffd23e'),
+      C('Ash', 'spiky', '#1e1e2a', '#5a3a2a', 'trainer', '#2f5fc8', '#3a5aa8', ['trainercap', 'pikachu'], 'grin', '#ffd23e'),
       C('Misty', 'ponytail', '#ff8a2a', '#3a8ad8', 'shirt', '#ffd23a', '#d83a3a', [], 'grin', '#5ad0ff'),
       C('Brock', 'spiky', '#5a3a2a', '#2a2a3a', 'vest', '#ff8a2a', '#3a6a3a', [], 'smile', '#ffd23e', { skin: '#d8a07a' }),
     ],
