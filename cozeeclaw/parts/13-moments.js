@@ -2,20 +2,32 @@
    The files in this folder are joined in name order into ONE script (the helper serves it as /cozeeclaw/page.js). Together they are the body of a single function,
    so a name made in one part can be used in any other, and the order of the files matters. Edit the part that owns what you are changing. */
   /* ---- the "done" moment: bloom, chime, frog, and a little note at the top ---- */
-  let ac; const prime = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch (e) {} };      /* any state but running is woken: after the Mac sleeps the engine can be left 'interrupted', which the old check for 'suspended' never woke */
+  let ac; const prime = () => { try { if (ac && ac.state === 'closed') { ac = null; try { SND.out = null; SND.bed = {}; SND.whale = null; SND.clock = null; } catch (e) {} }      /* a closed engine can never play again: make a new one (11 Dec 2026) */
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch (e) {} };      /* any state but running is woken: after the Mac sleeps the engine can be left 'interrupted', which the old check for 'suspended' never woke */
   addEventListener('pointerdown', prime, { once: true });
+  /* the little sounds (hover tap, click, step-in, keys, the "done" chime) used to give up whenever the sound engine was not running, and nothing woke it again: after the Mac slept
+     or the speakers changed, every one of them went silent until a reload, in every world (her report, 11 Dec 2026). Now each little sound wakes the engine first, and plays as soon as it
+     is awake; an engine whose clock has stopped (alive but feeding a speaker that is gone) is replaced, and the nature sounds rebuild themselves on the new one (part 15). Every click and key also wakes it. */
+  let acT = null, acAt = 0;
+  function wake(play) { const w = performance.now();
+    if (ac && ac.state === 'running') { if (ac.currentTime !== acT) { acT = ac.currentTime; acAt = w; } else if (w - acAt > 1500) { try { ac.close(); } catch (e) {} ac = null; acT = null; try { SND.out = null; SND.bed = {}; SND.whale = null; SND.clock = null; } catch (e) {} } }
+    if (ac && ac.state === 'running') return play && play();
+    prime(); if (!ac || !play) return; try { ac.resume().then(() => { if (ac && ac.state === 'running') play(); }, () => {}); } catch (e) {} }
+  addEventListener('pointerdown', () => wake(), true); addEventListener('keydown', () => wake(), true);
   /* "A chat has finished": a short low hum (the same C as the step-in sound) with three small wind-chime strikes over it, E, G, C, done in under a second.
      Each chime is its note plus one faint, higher, slightly out-of-tune ring that dies at once, which is what makes a tone sound like struck metal; they sit in the middle of the range so they are not bright.
      (Earlier the same day it was four bright notes in E major, then three plain soft notes; she asked for the hum-and-chime feel, snappier.) It plays whatever the sound buttons and M say: it is news, not atmosphere. Like every little sound here it follows the loudness slider (it used to ignore it, which is why it sounded far louder than the rest whenever the slider was down). */
   /* How loud each little sound is. These numbers level them: measured the way the ear hears loudness (a short tap sounds quieter than a long note of the same size), every sound lands at the same loudness,
      except the hover tap, which is kept a step under the rest because it plays constantly. Change a sound's notes and its number here needs measuring again. */
   const LOUD = { finished: .443, open: .46, click: 1.7, tick: 2.5, esc: 1.5, letter: 3.05 };
-  function chime() { if (!ac || ac.state !== 'running' || !(SND.vol > 0)) return; const t0 = ac.currentTime + .01, lvl = Math.min(1.5, sndGain()) * LOUD.finished; [[0, 130.81, .13, .16, .13], [0, 261.63, .04, .16, .11], [.1, 659.25, .075, .004, .17], [.1, 659.25 * 2.76, .016, .003, .07], [.17, 783.99, .07, .004, .17], [.17, 783.99 * 2.76, .014, .003, .07], [.25, 1046.5, .075, .004, .2], [.25, 1046.5 * 2.76, .013, .003, .07]].forEach(([dt, f, peak, rise, len]) => { const o = ac.createOscillator(), g = ac.createGain(), t = t0 + dt; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * lvl, t + rise); g.gain.setTargetAtTime(0, t + rise, len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + rise + len * 7); }); }
+  function chime() { if (!(SND.vol > 0)) return; wake(chimeNow); }
+  function chimeNow() { const t0 = ac.currentTime + .01, lvl = Math.min(1.5, sndGain()) * LOUD.finished; [[0, 130.81, .13, .16, .13], [0, 261.63, .04, .16, .11], [.1, 659.25, .075, .004, .17], [.1, 659.25 * 2.76, .016, .003, .07], [.17, 783.99, .07, .004, .17], [.17, 783.99 * 2.76, .014, .003, .07], [.25, 1046.5, .075, .004, .2], [.25, 1046.5 * 2.76, .013, .003, .07]].forEach(([dt, f, peak, rise, len]) => { const o = ac.createOscillator(), g = ac.createGain(), t = t0 + dt; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * lvl, t + rise); g.gain.setTargetAtTime(0, t + rise, len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + rise + len * 7); }); }
   /* the two soft sounds for a keyboard shortcut that did something (part 2). Both ease in with no hard start and nothing bright, so they read as part of the meadow and not as an alert.
      Esc, which closes or leaves something: one low, round tone that slides down a little and fades in under half a second.
      A shortcut letter (F, C, T, R, M, Delete over a plant), which switches something: a lighter, shorter tap, higher up, that lifts slightly and is gone in a fifth of a second.
      They follow the loudness slider and nothing else: M, the sound button and the music button are for the nature sounds and the music, and leave these little sounds alone. Slider at zero is the only thing that silences them. */
-  function softKey(tap) { if (!(SND.vol > 0)) return; if (!ac) prime(); if (!ac || ac.state !== 'running') return; const t = ac.currentTime + .01, o = ac.createOscillator(), g = ac.createGain(), lvl = Math.min(1.5, sndGain()) * (tap ? LOUD.letter : LOUD.esc);
+  function softKey(tap) { if (!(SND.vol > 0)) return; wake(() => softKeyNow(tap)); }
+  function softKeyNow(tap) { const t = ac.currentTime + .01, o = ac.createOscillator(), g = ac.createGain(), lvl = Math.min(1.5, sndGain()) * (tap ? LOUD.letter : LOUD.esc);
     o.type = 'sine'; g.gain.setValueAtTime(0, t);
     if (tap) { o.frequency.setValueAtTime(587, t); o.frequency.exponentialRampToValueAtTime(622, t + .09); g.gain.linearRampToValueAtTime(.04 * lvl, t + .014); g.gain.exponentialRampToValueAtTime(.0001, t + .2); }
     else { o.frequency.setValueAtTime(392, t); o.frequency.exponentialRampToValueAtTime(311, t + .22); g.gain.linearRampToValueAtTime(.06 * lvl, t + .035); g.gain.exponentialRampToValueAtTime(.0001, t + .42); }
@@ -27,7 +39,8 @@
              The hum and the landing note are left to ring out by themselves (about a second in all). The first build faded them in so late and shut them off so fast that it sounded cut short.
      Same rule as the key sounds above: they follow the loudness slider only, and keep playing when M has muted the nature sounds and the music. */
   let sfxAt = 0;
-  function sfx(kind) { if (!(SND.vol > 0)) return; if (!ac) prime(); if (!ac || ac.state !== 'running') return; const now = performance.now(); if (kind === 'tick' && now - sfxAt < 70) return; sfxAt = now;
+  function sfx(kind) { if (!(SND.vol > 0)) return; const now = performance.now(); if (kind === 'tick' && now - sfxAt < 70) return; sfxAt = now; wake(() => sfxNow(kind)); }
+  function sfxNow(kind) {
     const t0 = ac.currentTime + .005, lvl = Math.min(1.5, sndGain()) * LOUD[kind];
     const tone = (at, f0, f1, glide, peak, rise, end) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0, at); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, at + glide);
       g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(peak * lvl, at + rise); g.gain.exponentialRampToValueAtTime(.0001, at + end); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + end + .02); };
