@@ -216,6 +216,8 @@ _repo, _live = SETTINGS.get('prototype_repo') or {}, SETTINGS.get('live_site_exa
 HOUSE_RULES = HOUSE_RULES.replace(' (for example LIVE_SITE)', ' (for example ' + _live + ')' if _live else '').replace('FILES_ROOT', FILES_OK) \
     + (PUSH_RULES.replace('REPO_NAME', _repo['name']).replace('REPO_URL', _repo.get('url') or 'https://<the repo site>/') + (_repo.get('notes') or '') if _repo.get('name') else '') \
     + ' WHO YOU ARE WORKING WITH. ' + (SETTINGS.get('about_user') or "Speak to the person as 'you'; if you ever need to refer to them otherwise, use they/them. Wherever these rules say 'she' or 'her', they mean this person.")
+HOME_RULES = ("You are talking to the person through the chat panel of Cozeeclaw, their small desktop app, not a terminal: your replies show as chat messages "
+              "and they answer by typing in the panel. They cannot type into an interactive prompt, so do not ask them to run a command with '!'; run it yourself or say exactly what to run in Terminal. ")
 # the guard that checks every command a chat runs (guard.py), handed to each chat as settings so no file needs this Mac's paths written in it
 CHAT_SETTINGS = json.dumps({'hooks': {'PreToolUse': [{'matcher': m, 'hooks': [{'type': 'command', 'command': 'python3 ' + json.dumps(os.path.join(ROOT, 'guard.py'))}]}
                                                      for m in ('Bash', 'mcp__claude-in-chrome__.*', 'Write|Edit|MultiEdit|NotebookEdit')]}})
@@ -521,19 +523,25 @@ def run(pk, c):
             had_sets = {(f['id'], o['slug']) for f in list_families(pk) for o in f['options']}
             if c.get('ctx') and not c.get('session'):
                 text = f"(This chat is about the prototype in {c['ctx']} of this project.)\n\n{text}"
-            cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOUSE_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--settings', CHAT_SETTINGS, '--chrome']      # --chrome: a chat may LOOK at live sites in her own Chrome (guard.py keeps it off local pages)
+            home = c.get('cwd') if c.get('cwd') and os.path.isdir(c['cwd']) else None      # ⌨ Plain Claude chat (Cory's Jam 5fc7085b, 14 Dec 2026): a chat that runs in another folder (daily.json 'folder') like his Terminal Claude: no prototype rules, no guard, permissions skipped
+            if home:
+                cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOME_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--chrome']
+            else:
+                cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOUSE_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--settings', CHAT_SETTINGS, '--chrome']      # --chrome: a chat may LOOK at live sites in her own Chrome (guard.py keeps it off local pages)
             if c.get('session'):
                 cmd += ['--resume', c['session']]
             cmd += ['--model', chat_model(c)]                    # the model she picked for this chat (stays until she picks another), else her default
             if mode == 'plan':
                 cmd += ['--permission-mode', 'plan']
+            elif home:
+                cmd += ['--dangerously-skip-permissions']
             elif not own_permission_mode():                      # a chat here has no way to show Claude Code's "may I edit this?" question, so without this every edit is refused (7 Dec 2026)
                 cmd += ['--permission-mode', 'acceptEdits']
             if mode == 'research':
                 cmd += ['--effort', 'max']
             reply, texts, cur, err = '', [], '', ''
             try:
-                proc = subprocess.Popen(cmd, cwd=PROJECTS[pk], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                proc = subprocess.Popen(cmd, cwd=home or PROJECTS[pk], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 PROCS[c['id']] = proc
                 # Her words go in as a stream and the door stays open while Claude works (18 Nov 2026), so a message she sends with Control+Enter can be
                 # handed over mid-work: Claude Code gives it to Claude at its next step, without stopping what it is doing (see /api/send, "now").
@@ -1214,8 +1222,15 @@ def api(h, method, path, body):
             except Exception:
                 return 400, {'error': 'That menu item is missing from daily.json'}
             return 200, {'ok': True, 'window': open_item(cfg, int(body.get('menu')))}
-        if not which:
-            term('cd ' + shlex.quote(PROJECTS.get(pk) or os.path.expanduser('~')) + ' && claude')
+        if not which:                                    # ⌨ Plain Claude chat. Cory (Jam 436d51be, 14 Dec 2026): open in daily.json's folder running daily.json's 'claude' (--dangerously-skip-permissions)
+            try:
+                cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
+            except Exception:
+                cfg = {}
+            home = os.path.expanduser(cfg.get('folder') or '')
+            if not os.path.isdir(home):
+                home = PROJECTS.get(pk) or os.path.expanduser('~')
+            term('cd ' + shlex.quote(home) + ' && ' + (cfg.get('claude') or 'claude --dangerously-skip-permissions'))
             return 200, {'ok': True}
         try:
             cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
@@ -1238,7 +1253,8 @@ def api(h, method, path, body):
             cfg = json.load(open(os.path.join(ROOT, 'daily.json')))
             menu, runs = cfg.get('menu') or [], terminals.runs()
             signed = terminals.logins(menu, force=parse_qs(u.query).get('fresh') == ['1'])
-            return 200, {'prompts': [p.get('name', 'Prompt') for p in cfg.get('prompts') or []], 'login': bool(cfg.get('login')), 'loginLabel': cfg.get('login_label', ''),
+            place = os.path.basename(os.path.expanduser(cfg.get('folder') or '').rstrip('/'))      # the work folder's own name, for the Plain Claude chat row (never its path)
+            return 200, {'prompts': [p.get('name', 'Prompt') for p in cfg.get('prompts') or []], 'login': bool(cfg.get('login')), 'loginLabel': cfg.get('login_label', ''), 'place': place,
                          'menu': [{'name': m.get('name', 'Prompt'), 'icon': m.get('icon', ''), 'shell': bool(m.get('shell') or m.get('run')),
                                    'signedIn': signed.get(m.get('name')) if m.get('check') else None, 'why': (terminals._login.get(m.get('name')) or {}).get('why', '') if m.get('check') else '', 'checks': bool(m.get('check')),
                                    'run': runs.get(m.get('name')) if not (m.get('shell') or m.get('run')) else None} for m in menu]}
@@ -1297,6 +1313,14 @@ def api(h, method, path, body):
         if u.path == '/api/new':
             c = {'id': uuid.uuid4().hex[:10], 'title': 'New chat', 'short': 'New', 'state': 'idle', 'msgs': [], 'partial': '', 'queue': [], 'born': time.time()}
             c.update({k: v for k, v in body.get('chat', {}).items() if k in ('id', 'title', 'short', 'kind', 'shape', 'x', 'z', 'fam', 'ver', 'ctx', 'hidden')})
+            if body.get('chat', {}).get('home') == 'daily':        # ⌨ Plain Claude chat: runs in daily.json's folder; the page names the folder only by this word, never by a path
+                try:
+                    folder = os.path.realpath(os.path.expanduser(json.load(open(os.path.join(ROOT, 'daily.json'))).get('folder') or ''))
+                except Exception:
+                    folder = ''
+                if not os.path.isdir(folder):
+                    return 400, {'error': 'daily.json has no folder'}
+                c.update(cwd=folder, home='daily')
             if not find(pk, c['id']):
                 chats(pk).append(c)
                 save(pk)

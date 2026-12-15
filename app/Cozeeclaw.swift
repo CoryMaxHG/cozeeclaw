@@ -252,24 +252,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         guard let rec = SFSpeechRecognizer(), rec.isAvailable else { log("talk: speech recognition unavailable"); tell(["type": "denied", "mic": true, "speech": false]); return }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        if rec.supportsOnDeviceRecognition && onDeviceOK { req.requiresOnDeviceRecognition = true }
         if #available(macOS 13.0, *) { req.addsPunctuation = true }
         speechReq = req
         chunkId += 1; chunkWords = []
+        let began = Date(); var gotWords = false
         speechTask = rec.recognitionTask(with: req) { result, error in
             if let r = result {
                 let words = r.bestTranscription.segments.map { $0.substring }
+                if !words.isEmpty { gotWords = true }
                 DispatchQueue.main.async { if self.speechReq === req { self.take(words) } }
             }
             if error != nil || (result?.isFinal ?? false) {
                 DispatchQueue.main.async {
                     guard self.speechReq === req else { return }
                     self.speechReq = nil; self.speechTask = nil
-                    if self.talking { self.listen() } else { self.tell(["type": "done"]) }
+                    // Cory (Jam b18f027a, 14 Dec 2026): "Listening…" and then no words. A stretch that failed used to start the next one at once with
+                    // nothing logged, so a recogniser that always fails looped silently. Now the error is logged; if on-device recognition is what failed,
+                    // the next stretch may use Apple's servers; and three quick failures in a row stop listening and tell the page why.
+                    if let e = error as NSError?, !gotWords, !(e.domain == "kAFAssistantErrorDomain" && e.code == 1110) {      // 1110 = no speech heard, which is fine
+                        log("talk: recognition failed (\(e.domain) \(e.code)): \(e.localizedDescription)\(req.requiresOnDeviceRecognition ? " [on-device]" : "")")
+                        if req.requiresOnDeviceRecognition { self.onDeviceOK = false }
+                        self.quickFails = Date().timeIntervalSince(began) < 2 ? self.quickFails + 1 : 0
+                    } else { self.quickFails = 0 }
+                    if self.talking && self.quickFails >= 3 {
+                        let msg = (error as NSError?)?.localizedDescription ?? "speech recognition failed"
+                        self.quickFails = 0; self.stopTalk(); self.tell(["type": "error", "msg": msg]); return
+                    }
+                    if self.talking { DispatchQueue.main.asyncAfter(deadline: .now() + (self.quickFails > 0 ? 0.3 : 0)) { if self.talking && self.speechReq == nil { self.listen() } } } else { self.tell(["type": "done"]) }
                 }
             }
         }
     }
+    var onDeviceOK = true        // false once on-device recognition has failed on this Mac (until the app is reopened)
+    var quickFails = 0
 
     /// What has been heard so far in the current phrase. Each word is stamped with the moment it first appeared, because the recogniser's own
     /// timings are not dependable while it is still listening. When the recogniser starts a phrase over (it does this after a pause, dropping

@@ -7,7 +7,8 @@ Every open Terminal window is a to-do on the street. This module watches the win
   - whether Claude is working in it right now, and when it finishes (a Mac notification says so)
 and it can bring a window forward, start its Claude again, or close it once the task is done.
 Each window also gets a verdict (Cory's Jam, 13 Dec 2026): 'working', 'attention' (Claude asked you something, or is
-waiting for you) or 'close' (the task is finished). check_all() closes every 'close' window in one go. And the
+waiting for you), 'waiting' (Claude stopped but is waiting on a run or another session, not on you: shown as a loading
+sign, Cory's Jam b053e1f0, 14 Dec 2026) or 'close' (the task is finished). check_all() closes every 'close' window in one go. And the
 ⌨ Terminal menu's runs are remembered (data/menu-runs.json): when each item last ran, whether it is running now.
 
 Nothing here leaves this Mac. Closing a window never deletes the chat: `claude --resume <id>` still opens it.
@@ -287,7 +288,19 @@ _ASKS = re.compile(r"\?\s*(\*\*)?\s*$|\bwant me to\b|\bshould i\b|\bshall i\b|\b
 
 
 _GOING = re.compile(r"\bstill to (run|do|go)\b|\bi'll (come|check) back\b|\bcome back when\b|\bwhen (it|the|each|that|this)\b[^.]{0,60}\b(finish|finishes|lands|completes|is done)\b|"
-                    r"\bwaiting (for|on) (?!you)|\bis running now\b|\bstill running\b|\bqueued\b|\bin progress\b|\bpending\b|\bnothing new\b|\bwatching\b|\bnext check\b|\bwill (check|look) again\b", re.I)
+                    r"\bwaiting (for|on) (?!you|anything|nothing)|\bstanding down\b|\bwill (ask|ping|tell) (you )?when\b|\bowns (the|that|this)\b|\bis running\b|\bis running now\b|\bstill running\b|\bqueued\b|\bin progress\b|\bpending\b|\bnothing new\b|\bwatching\b|\bnext check\b|\bwill (check|look) again\b", re.I)
+
+
+# "nothing you need to do here" trips _ASKS on its own words; this says the opposite (Cory's Jam b053e1f0, 14 Dec 2026)
+_NOT_YOU = re.compile(r"\bnothing (you need|for you|needed from you|(i|we) need from you|you have to)\b|\b(doesn't|does not|don't|do not) need anything from you\b|"
+                      r"\bno action (needed|required)( from you)?\b|\bnothing (is )?needed from you\b|\b(isn't|is not|not) waiting on (you|anything)\b|\bstanding down\b", re.I)
+_QUESTION = re.compile(r"\?\s*(\*\*)?\s*$")
+
+
+def _no_ask(w):
+    """True when the window's fresh AI summary says Claude needs nothing from Cory right now."""
+    b = _briefs.get(w.get('sid') or '')
+    return bool(b and b.get('by') == 'ai' and b.get('mt') == w.get('last') and not b.get('ask'))
 
 
 def _said(sid):
@@ -334,7 +347,7 @@ def _said(sid):
 
 
 def _verdict(w):
-    """'working', 'attention' or 'close' for one window."""
+    """'working', 'attention', 'waiting' or 'close' for one window."""
     if w['state'] == 'working':
         return 'working'
     if w['state'] == 'waiting':
@@ -349,10 +362,14 @@ def _verdict(w):
     if mine or not text:
         return 'attention'                          # your message has no answer yet (it was stopped), or nothing was said
     tail = text.strip()[-700:]
+    if _NOT_YOU.search(tail) and not _QUESTION.search(tail):
+        return 'waiting' if _GOING.search(tail) else 'close'      # it says outright it needs nothing from him
     if _ASKS.search(tail):
+        if _no_ask(w):
+            return 'waiting'                        # the words looked like an ask, but the AI summary says it needs nothing from him
         return 'attention'                          # it asks him something, or gives him something to do
     if _GOING.search(tail):
-        return 'working'                            # paused on work still under way (a run, a wait): never closed
+        return 'waiting'                            # paused on work still under way (a run, a wait): never closed
     return 'close'
 
 
@@ -410,7 +427,7 @@ def check_all():
             (closed if code == 200 else failed).append(w['title'])
     return {'closed': len(closed), 'closedTitles': closed, 'kept': len(failed),
             'attention': sum(1 for w in ws if w.get('verdict') == 'attention'),
-            'working': sum(1 for w in ws if w.get('verdict') == 'working')}
+            'working': sum(1 for w in ws if w.get('verdict') in ('working', 'waiting'))}
 
 
 _login = {}               # login name -> {'ok': True | False, 'at': when checked, 'pending': bool}
@@ -695,7 +712,8 @@ def brief(wid):
         with _lock:
             _want_brief(w)
     out = dict(b) if fresh else _guess(w, text)
-    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=w.get('verdict'),
+    v = _verdict(w) if fresh and w.get('verdict') == 'attention' else w.get('verdict')      # a summary that just landed can turn an ask into a wait
+    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=v,
                said=(text or '')[-6000:], mine=mine, pending=not fresh and bool(w.get('sid') and text), canReply=bool(w.get('sid')) and w.get('state') != 'working')
     out.pop('mt', None)
     return 200, out

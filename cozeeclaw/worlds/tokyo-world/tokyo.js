@@ -16,7 +16,13 @@
   roster = roster.map(r => { if (r && r.name === 'Ash' && r.anime === 'Pokémon' && r.outfit !== 'trainer') { const k = ((window.ANIME_CAST || {})['Pokémon'] || []).find(x => x.name === 'Ash'); if (k) return Object.assign(JSON.parse(JSON.stringify(k)), { anime: 'Pokémon', key: r.key }); } return r; });      // 11 Dec 2026: Ash's real outfit, cap and Pikachu (Cory)
   roster = roster.map(r => { if (r && r.outfit === 'hero' && ((r.name === 'Sakuragi' && r.anime === 'Slam Dunk') || (r.name === 'Usagi' && r.anime === 'Sailor Moon'))) { const k = A.fromAnime(r.anime); if (k && k.name === r.name) return Object.assign(k, { key: r.key }); } return r; });      // 11 Dec 2026: Sakuragi's red #10 kit, Usagi's sailor-fighter suit
   { const seen = new Set(); roster = roster.filter(r => { if (!r || r.img === 'hoshi') return false; const id = r.name + '|' + r.anime; if (seen.has(id)) return false; seen.add(id); return true; }); }      // 11 Dec 2026: Hoshi removed; never the same character twice (Cory)
-  if (!roster.length) roster = A.STARTERS.map(clone);
+  /* Sailor Moon always on screen (Cory's Jam dec0d803, 14 Dec 2026): Usagi is never taken off the street, stands first in the cast,
+     and is drawn in front of everyone. Any other character can be removed. */
+  const isUsagi = r => !!r && r.name === 'Usagi' && r.anime === 'Sailor Moon';
+  function pinUsagi() { let u = roster.find(isUsagi);
+    if (!u) { const k = A.fromAnime('Sailor Moon'); if (!k || k.name !== 'Usagi') return; let key = 'usagi', n = 2; while (roster.some(r => r.key === key)) key = 'usagi-' + n++; u = Object.assign(k, { key }); }
+    roster = [u].concat(roster.filter(r => r !== u)); }
+  pinUsagi();
   save('tokyo-roster', roster);
   const MAP = load('tokyo-layout', {});
   const saveRoster = () => save('tokyo-roster', roster), saveMap = () => save('tokyo-layout', MAP);
@@ -31,7 +37,10 @@
   /* each window's verdict comes from the helper (Cory's Jam, 13 Dec 2026): 'working', 'attention' (Claude asked him something or waits for him) or 'close' (the task is finished) */
   const termDone = w => !!(w && (w.verdict ? w.verdict === 'close' : (w.finished || w.looksDone || w.markedDone)));
   const termNeeds = w => !!(w && (w.verdict === 'attention' || w.state === 'waiting'));
-  const termSub = w => w.state === 'working' ? 'Working…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
+  /* 'waiting': Claude stopped, but on a run or another session, not on him (Cory's Jam b053e1f0, 14 Dec 2026) = a loading sign, never "Needs you" */
+  const termHolds = w => !!(w && w.verdict === 'waiting' && w.state !== 'working' && !termNeeds(w));
+  const SPIN = '◐◓◑◒';
+  const termSub = w => w.state === 'working' ? 'Working…' : termHolds(w) ? 'Waiting…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
   /* no duplicates (Cory, 11 Dec 2026): a Terminal's character is always someone not already on the street. Main characters of every anime come first, then the rest of each cast. */
   const idOf = s => s.name + '|' + s.anime;
   let POOL = null;
@@ -229,7 +238,7 @@
       g.drawImage(src, 0, 0, src.width, cut, 0, 0, c.width, cut);
       g.drawImage(src, 0, cut, src.width, Math.max(1, src.height - cut), 0, cut, c.width, c.height - cut); return c; };
     far = fit(f0); near = fit(n0); yS = hz; yR = Math.round(RH * .95);
-    window.TK_QUIET = !!SC(); window.TK_LIGHTBG = !!(SC() && (SC().light || SCENE === 'studio')); B.classList.toggle('dusky', !SC() || SCENE === 'shrine'); B.classList.toggle('tk-light', !!(SC() && SC().light)); }
+    window.TK_QUIET = true;      /* no sound from any background, the rainy street included (Cory, 14 Dec 2026) */ window.TK_LIGHTBG = !!(SC() && (SC().light || SCENE === 'studio')); B.classList.toggle('dusky', !SC() || SCENE === 'shrine'); B.classList.toggle('tk-light', !!(SC() && SC().light)); }
   resize(); let rT = 0; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(resize, 120); });
 
   /* ---------- who stands where ---------- */
@@ -308,7 +317,7 @@
   function drawChar(o, dt) { if (window.TK_SB && window.TK_SB.draw(o, dt)) return;      // the QA sign-off alarm has Goku (signoff.js)
     const c = o.c, needs = c && UI.waitNew(c), r = needs ? A.powerOf(o.r) : o.r, sp = sprite(r), hot = hover && hover.slot === o; think(o, dt);
     const sGoal = o.gone ? 0 : 1; o.s += (sGoal - o.s) * Math.min(1, dt * 6); o.lift += ((hot ? 1 : 0) - o.lift) * Math.min(1, dt * 10); if (o.pop) o.pop = Math.max(0, o.pop - dt * .9);
-    const T = o.term, st = T ? (T.state === 'working' ? 'working' : 'idle') : c ? c.state : 'idle', work = st === 'working', wait = T ? termNeeds(T) : c && UI.waitNew(c), fresh = T ? termDone(T) && !work : c && st === 'done' && !c.seen, walking = o.mode === 'walk';
+    const T = o.term, st = T ? (T.state === 'working' ? 'working' : 'idle') : c ? c.state : 'idle', work = st === 'working', wait = T ? termNeeds(T) : c && UI.waitNew(c), hold = T && termHolds(T), fresh = T ? termDone(T) && !work : c && st === 'done' && !c.seen, walking = o.mode === 'walk';
     const depth = 1, h = o.base * depth * o.s * (1 + o.lift * .06 + Math.sin(o.pop * Math.PI * 3) * o.pop * .14), w = h * 136 / 188, x = o.x + nearOff + (T && wait ? Math.sin(t * 41 + o.seed) * h * .025 : 0), feet = H * .28 + o.d * H * .67;      // they walk anywhere over ~80% of the screen (Cory, 10 Dec 2026): feet from 28% to 95% of the height, so head to toe covers ~80%
     let bob = walking ? -Math.abs(Math.sin(o.ph * Math.PI / 2)) * h * .04 : Math.sin(t * 2.2 + o.seed) * h * .006; if (work) bob = -Math.abs(Math.sin(t * 8 + o.seed)) * h * .025; if (wait) bob = T ? -Math.abs(Math.sin(t * 9 + o.seed)) * h * .26 : -Math.abs(Math.sin(t * 4.5 + o.seed)) * h * .09;      // a Terminal that needs Cory jumps up and down like crazy bob -= Math.sin(o.hop * Math.PI) * h * .18;
     const alt = o.alt || 0, flying = alt > .5; if (flying) bob = Math.sin(t * 2.4 + o.seed) * h * .05;
@@ -341,13 +350,14 @@
     /* what it is doing */
     const hx = x + w * .3, hy = y0 + h * .06;
     if (wait) T ? bubble(hx, hy, '❗ Needs you', '#ff3b4e', '#ffffff', 13) : bubble(hx, hy, '!', '#ffd23e', '#2a1a00', 15);
+    else if (hold) bubble(hx, hy, SPIN[Math.floor(t * 6) % 4] + ' Waiting' + '...'.slice(0, 1 + Math.floor(t * 2) % 3), '#e4dcff', '#2a1a55', 11);
     else if (work) bubble(hx, hy, (c && c.doing ? clip(c.doing, 24) + ' ' : '') + '•••'.slice(0, 1 + Math.floor(t * 3) % 3), '#ffffff', '#1a1430', 11);
     else if (o.say && o.say.t > 0 && !o.mv) bubble(hx, hy, o.say.txt, '#ffffff', '#3a2214', 11.5);      // answering the hero whose turn it is
     else if (T && !fresh && !hot) bubble(hx, hy, '📝 ' + clip(T.title, 18), '#fff6e6', '#4a2c1a', 10.5);
     else if (fresh) { bubble(hx, hy, T ? '✓ Can close' : '✓ ready', '#4dff88', '#06240f', 11); for (let k = 0; k < 4; k++) { const a = t * 2 + k * 1.57; ctx.fillStyle = hexA('#fff6a0', .6 + Math.sin(t * 6 + k) * .4); ctx.font = '11px sans-serif'; ctx.fillText('✦', x + Math.cos(a) * w * .55, y0 + h * .35 + Math.sin(a) * h * .22); } }
     /* the name tag: one short line; who they are shows on hover */
-    if (o.s > .5 && T && !(hot || fresh || wait || work)) o.tag = null;
-    else if (o.s > .5 && T) o.tag = label(x, feet + 5 - alt, clip(T.title, 20), hot || fresh || wait ? termSub(T) : null, fresh ? '#4dff88' : wait ? '#ff3b4e' : r.aura || '#ff4fd8', hot);
+    if (o.s > .5 && T && !(hot || fresh || wait || work || hold)) o.tag = null;
+    else if (o.s > .5 && T) o.tag = label(x, feet + 5 - alt, clip(T.title, 20), hot || fresh || wait || hold ? termSub(T) : null, fresh ? '#4dff88' : wait ? '#ff3b4e' : hold ? '#b9a8ff' : r.aura || '#ff4fd8', hot);
     else if (o.s > .5) o.tag = label(x, feet + 5 - alt, c ? clip(c.short || c.title, 16) : r.name, wait ? r.form + ' · needs you' : hot ? (c ? r.name + ' · ' + r.anime : r.anime + ' · click to chat') : null, r.aura || '#ff4fd8', hot); }
 
   function drawCard(i, x, y, w, col, hot, title, onWall) { const h = w * 10 / 16, im = thumb(i); cards[i] = { x, y, w, h };
@@ -379,7 +389,7 @@
     cards.length = 0; const wallW = Math.max(130, Math.min(210, W * .12)); let wk = 0;
     F.forEach((f, i) => { if (UI.famAway && UI.famAway(f)) return; const c = live().find(x => x.fam === f.id); if (c) return; const x = W - 60 - wallW - wk * (wallW + 40) + nearOff * .8, y = H * .2 + (wk % 2) * 14; if (x < 20) return; drawCard(i, x, y, wallW, '#2ef2ff', hover && hover.fam === i, f.name, true); wk++; });
     /* the characters */
-    spread(dt); const all = Object.keys(slots).map(k => slots[k]).sort((a, b) => (a.d + (a.alt > .5 ? 10 : 0)) - (b.d + (b.alt > .5 ? 10 : 0))); all.forEach(o => drawChar(o, dt)); if (window.TK_SB) window.TK_SB.after(ctx, dt, t, W, H); Object.keys(slots).forEach(k => { if (slots[k].gone && slots[k].s < .02) delete slots[k]; });
+    spread(dt); const front = o => o.d + (o.alt > .5 ? 10 : 0) + (isUsagi(o.r) ? 20 : 0), all = Object.keys(slots).map(k => slots[k]).sort((a, b) => front(a) - front(b));      /* Usagi always in front */ all.forEach(o => drawChar(o, dt)); if (window.TK_SB) window.TK_SB.after(ctx, dt, t, W, H); Object.keys(slots).forEach(k => { if (slots[k].gone && slots[k].s < .02) delete slots[k]; });
     /* prototypes floating over their chat's character */
     order.forEach(o => { if (!o.c || !o.c.fam || !o.rect) return; const i = F.findIndex(f => f.id === o.c.fam); if (i < 0 || (UI.famAway && UI.famAway(F[i]))) return; const w = Math.max(74, Math.min(118, o.base * .8)), h = w * 10 / 16; o.cx += (o.head[0] - o.cx) * Math.min(1, dt * 5); const ty = o.rect.y - h - 26 + Math.sin(t * .8 + o.seed) * 3; o.cy = o.cy ? o.cy + (ty - o.cy) * Math.min(1, dt * 5) : ty; const x = o.cx - w / 2, y = o.cy; drawCard(i, x, y, w, o.r.aura || '#ff4fd8', hover && (hover.fam === i || hover.slot === o), F[i].name, false); });
     /* a car going by on the road */
@@ -407,7 +417,7 @@
   const inR = (r, x, y, m = 0) => r && x >= r.x - m && x <= r.x + r.w + m && y >= r.y - m && y <= r.y + r.h + m;
   function pickAt(x, y) { if (x < 0) return null;
     for (let i = cards.length - 1; i >= 0; i--) if (inR(cards[i], x, y)) return { fam: i };
-    const near1 = order.slice().sort((a, b) => b.d - a.d); for (const o of near1) if (!o.gone && (inR(o.rect, x, y) || inR(o.tag, x, y))) return { slot: o };
+    const near1 = order.slice().sort((a, b) => (isUsagi(b.r) - isUsagi(a.r)) || (b.d - a.d)); for (const o of near1) if (!o.gone && (inR(o.rect, x, y) || inR(o.tag, x, y))) return { slot: o };
     if (frogR && inR({ x: frogR.x - NEARX + nearOff, y: frogR.y, w: frogR.w, h: frogR.h }, x, y, 6)) return { frog: true };
     return null; }
   function pickTick() { const h = pickAt(px, py), same = (a, b) => (!a && !b) || (a && b && a.fam === b.fam && a.slot === b.slot && a.frog === b.frog);
@@ -423,7 +433,8 @@
     const o = h.slot; if (o.c) return UI.open({ kind: 'chat', id: o.c.id });
     pendingChar = o.r.key; const c = UI.newChat({ title: o.r.name, short: o.r.name }); made[c.id] = 1; UI.open({ kind: 'chat', id: c.id }); });
   /* a chat started by clicking a character and then left empty goes away again, so the street does not fill up with blank chats */
-  const made = {}; UI.onChat.push(open => { if (open) return; Object.keys(made).forEach(id => { const c = D.chats.find(x => x.id === id); delete made[id]; if (c && c.state === 'idle' && !(c.msgs && c.msgs.length) && !c.queued) { c.state = 'gone'; UI.dropChat(c, false); const k = D.chats.indexOf(c); if (k >= 0) D.chats.splice(k, 1); delete MAP[id]; saveMap(); } }); });
+  const made = {}; UI.onChat.push(open => { if (open) return; Object.keys(made).forEach(id => { const c = D.chats.find(x => x.id === id); delete made[id]; if (c && c.state === 'idle' && !(c.msgs && c.msgs.length) && !c.queued) { c.state = 'gone'; UI.dropChat(c, false); const k = D.chats.indexOf(c); if (k >= 0) D.chats.splice(k, 1); delete MAP[id]; saveMap(); if (brought[id]) { const j = roster.findIndex(r => r.key === brought[id]); if (j >= 0) { roster.splice(j, 1); saveRoster(); } } } delete brought[id]; }); });
+  const brought = {};      // ⌨ Plain Claude chat: the character it brought onto the street leaves again if the chat is closed empty
 
   /* right-click a character: who they are, open / put away, delete */
   const menu = document.createElement('div'); menu.className = 'tk-menu'; document.body.append(menu); let menuFor = null;
@@ -446,7 +457,7 @@
     .tk-talk .nm { display:flex; align-items:center; gap:8px; font-size:13px; color:#d8ceff; } .tk-talk .nm strong { color:#ffd98a; font-size:14px; } .tk-talk .nm svg { width:34px; height:34px; flex:none; }
     .tk-talk h3 { margin:10px 0 4px; font-size:19px; line-height:1.25; }
     .tk-talk .tkt-st { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; padding:3px 9px; border-radius:999px; background:#ffffff14; color:#b9a8ff; }
-    .tk-talk .tkt-st.tkt-need { background:#ff3b4e; color:#fff; } .tk-talk .tkt-st.tkt-ok { background:#1f7a46; color:#d8ffe6; } .tk-talk .tkt-st.tkt-work { background:#3b2a7a; color:#e4dcff; }
+    .tk-talk .tkt-st.tkt-need { background:#ff3b4e; color:#fff; } .tk-talk .tkt-st.tkt-ok { background:#1f7a46; color:#d8ffe6; } .tk-talk .tkt-st.tkt-work { background:#3b2a7a; color:#e4dcff; } .tk-talk .tkt-st.tkt-hold { background:#2a2a55; color:#e4dcff; }
     .tk-talk .tkt-row { margin-top:12px; padding:10px 12px; border-radius:14px; background:#ffffff0b; border:1px solid #ffffff14; font-size:14px; line-height:1.45; }
     .tk-talk .tkt-row small { display:block; font-size:11px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:#a99bd6; margin-bottom:3px; }
     .tk-talk .tkt-row.tkt-ask { background:#ff3b4e1c; border-color:#ff3b4e66; font-size:16px; font-weight:700; } .tk-talk .tkt-row.tkt-ask small { color:#ff9aa6; }
@@ -468,7 +479,7 @@
     .tk-find .tkt-res svg { width:34px; height:34px; flex:none; border-radius:50%; background:#2a2050; } .tk-find .tkt-res b { display:block; font-size:14px; } .tk-find .tkt-res small { display:block; font-size:12px; color:#c9bdf5; line-height:1.4; margin-top:2px; } .tk-find .tkt-res mark { background:#ff4fd855; color:#fff; border-radius:3px; padding:0 1px; }
     .tk-find .tkt-res i { font-style:normal; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; margin-left:6px; padding:2px 7px; border-radius:999px; background:#ffffff14; color:#b9a8ff; vertical-align:2px; } .tk-find .tkt-res i.tkt-need { background:#ff3b4e; color:#fff; }
   </style>`);
-  const termBadge = w => termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
+  const termBadge = w => termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
   function talk(w, note) { tFor = w.id; clearTimeout(tPoll); const [cls, lab] = termBadge(w);
     tdlg.innerHTML = `<div class="tk-card tk-talk" role="dialog" aria-label="${esc(w.title)}"><header><div class="nm">${TSPEC[w.id] ? A.icon(TSPEC[w.id]) : ''}<span>${TSPEC[w.id] ? `<strong>${esc(TSPEC[w.id].name)}</strong> · ${esc(TSPEC[w.id].anime)}` : 'Terminal'}</span></div><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <span class="tkt-st ${cls}">${esc(lab)}</span><h3>${esc(w.title)}</h3>
@@ -484,6 +495,7 @@
       if (d.error) return say(d.error, true);
       const sum = tdlg.querySelector('#tksum'), ask = tdlg.querySelector('#tkask'), opts = tdlg.querySelector('#tkopts'), said = tdlg.querySelector('#tksaid'), send = tdlg.querySelector('#tksend');
       sum.lastChild.textContent = d.summary || d.recap || 'Nothing said yet.'; sum.classList.toggle('tkt-wait', !!d.pending);
+      const w0 = TERMS.find(x => x.id === id); if (w0 && d.verdict && d.verdict !== w0.verdict) { w0.verdict = d.verdict; const [c2, l2] = termBadge(w0), b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st ' + c2; b.textContent = l2; } }      // the summary can turn an ask into a wait
       ask.hidden = !d.ask; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
       opts.innerHTML = (d.options || []).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('');
       if (d.said) { said.hidden = false; said.querySelector('.tkt-said').textContent = d.said; if (!d.ask) said.open = true; }
@@ -499,17 +511,31 @@
       setTimeout(() => { if (tFor === id) tdlg.hidden = true; }, 1100); setTimeout(pollTerms, 2500); }).catch(() => { send.disabled = false; say('Could not reach the helper.', true); }); }
   /* 🎤 say it: the Cozeeclaw app's own speech (the one Record uses), else the browser's, else macOS Dictation (press 🌐 / fn twice) */
   let mic = null; const NATIVE_MIC = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.meadow);
-  function stopMic() { if (!mic) return; const m = mic; mic = null; try { m.stop(); } catch (e) {} const b = tdlg.querySelector('#tkmic'); if (b) b.setAttribute('aria-pressed', 'false'); }
-  function startMic() { const ta = tdlg.querySelector('#tktext'), b = tdlg.querySelector('#tkmic'), base = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
-    const show = words => { ta.value = base + words; ta.dispatchEvent(new Event('input')); };
+  /* Cory (Jam b18f027a, 14 Dec 2026): clicking 🎤 to finish did nothing. Now the last words (the Mac sends them after the stop) still land in the box, and it says whether it heard you */
+  function stopMic(finish) { if (!mic) return; const m = mic; mic = null; try { m.stop(finish); } catch (e) {} const b = tdlg.querySelector('#tkmic'); if (b) b.setAttribute('aria-pressed', 'false'); if (finish) say('Finishing up…'); }
+  function heard(words) { if (String(words || '').trim()) { say('Got it ✓ Your words are in the box. Press Send (or Enter) to send them to Claude.'); const t = tdlg.querySelector('#tktext'); if (t) t.focus(); }
+    else say('I did not catch any words. Click 🎤 and try again, or press 🌐 (fn) twice to dictate.', true); }
+  function startMic() { const ta = tdlg.querySelector('#tktext'), b = tdlg.querySelector('#tkmic'), base = ta.value ? ta.value.replace(/\s*$/, ' ') : ''; let got = '';
+    const show = words => { got = words; ta.value = base + words; ta.dispatchEvent(new Event('input')); };
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (NATIVE_MIC) { const parts = {}, prev = window.meadowRec;
-      window.meadowRec = m => { if (!mic || mic.kind !== 'native') return prev && prev(m); if (m.type === 'speech') { parts[m.part] = m.segs; show(Object.keys(parts).sort((a, c) => a - c).flatMap(k => parts[k]).map(x => x[1]).filter(Boolean).join(' ')); } else if (m.type === 'denied') { say('Cozeeclaw is not allowed to use the microphone yet (System Settings › Privacy & Security).', true); stopMic(); } };
-      mic = { kind: 'native', stop() { try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'stop' }); } catch (e) {} setTimeout(() => { if (window.meadowRec !== prev && !mic) window.meadowRec = prev; }, 1500); } };
-      try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'start' }); } catch (e) { mic = null; return; } }
-    else if (SR) { const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = 'en-US';
-      r.onresult = e => show([...e.results].map(x => x[0].transcript).join(' ')); r.onerror = () => stopMic(); r.onend = () => { if (mic && mic.kind === 'web') stopMic(); };
-      mic = { kind: 'web', stop() { r.stop(); } }; try { r.start(); } catch (e) { mic = null; return; } }
+    if (NATIVE_MIC) { const parts = {}, prev = window.meadowRec, s = { kind: 'native', late: false };
+      const restore = () => { if (window.meadowRec === me) window.meadowRec = prev; };
+      const end = () => { if (!s.late) return; s.late = false; clearTimeout(s.t); restore(); heard(got); };
+      const fail = t => { s.late = false; clearTimeout(s.t); if (mic === s) stopMic(); restore(); say(t, true); };
+      const me = m => { if (mic !== s && !s.late) return prev && prev(m);
+        if (m.type === 'speech') { parts[m.part] = m.segs; show(Object.keys(parts).sort((a, c) => a - c).flatMap(k => parts[k]).map(x => x[1]).filter(Boolean).join(' ')); }
+        else if (m.type === 'denied') fail('Cozeeclaw is not allowed to use the microphone or speech recognition yet (System Settings › Privacy & Security).');
+        else if (m.type === 'error') fail('The Mac could not turn that into words' + (m.msg ? ' (' + m.msg + ')' : '') + '. Try again, or press 🌐 (fn) twice to dictate.');
+        else if (m.type === 'done') end();
+        else if (m.type !== 'hello' && m.type !== 'started' && prev) prev(m); };
+      s.stop = finish => { try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'stop' }); } catch (e) {}
+        if (finish) { s.late = true; s.t = setTimeout(end, 3500); } else setTimeout(() => { if (mic !== s) restore(); }, 1500); };
+      window.meadowRec = me; mic = s;
+      try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'start' }); } catch (e) { mic = null; restore(); return; } }
+    else if (SR) { const r = new SR(), s = { kind: 'web', fin: false }; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+      r.onresult = e => show([...e.results].map(x => x[0].transcript).join(' ')); r.onerror = e => { if (mic === s) stopMic(); if (e && e.error && e.error !== 'aborted') say('The browser could not listen (' + e.error + '). Press 🌐 (fn) twice to dictate.', true); };
+      r.onend = () => { const fin = s.fin || mic === s; if (mic === s) stopMic(); if (fin) heard(got); };
+      s.stop = finish => { s.fin = !!finish; r.stop(); }; mic = s; try { r.start(); } catch (e) { mic = null; return; } }
     else { say('Press 🌐 (or fn) twice to dictate into the box.'); ta.focus(); return; }
     b.setAttribute('aria-pressed', 'true'); say('Listening… click 🎤 again when you are done.'); }
   tdlg.addEventListener('submit', e => { e.preventDefault(); const t = tdlg.querySelector('#tktext'); sendReply(t && t.value); });
@@ -517,7 +543,7 @@
   tdlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { stopMic(); tdlg.hidden = true; } else if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'tktext' && !e.isComposing) { e.preventDefault(); sendReply(e.target.value); } });
   tdlg.addEventListener('click', e => { if (e.target === tdlg) { stopMic(); tdlg.hidden = true; return; } const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.close !== undefined) { stopMic(); tdlg.hidden = true; return; }
-    if (b.id === 'tkmic') return mic ? (stopMic(), say('')) : startMic();
+    if (b.id === 'tkmic') return mic ? stopMic(true) : startMic();
     if (b.dataset.o) return sendReply(b.dataset.o);
     if (!b.dataset.t || !tFor) return; const id = tFor, a = b.dataset.t, w = TERMS.find(x => x.id === id); if (UI.sfx) UI.sfx('click');
     if (a === 'close' || a === 'show') { stopMic(); tdlg.hidden = true; }
@@ -597,13 +623,24 @@
       else { const r = m.run || {}; if (r.running) { badge = '<i class="tk-spin" title="Running"></i>'; sub = 'Running…' + (r.finished ? ' · last done ' + when(r.finished) : ''); } else if (r.finished) { badge = '<i class="tk-ok" title="Done">✓</i>'; sub = 'Done ' + when(r.finished); } else if (r.started) sub = 'Last started ' + when(r.started); else sub = 'Not run yet'; }
       return `<button type="button" data-m="${i}">${esc(m.icon || '▸')}<span>${esc(m.name)}<small>${esc(sub)}</small></span>${badge}</button>`; }).join('')
       + (n > 1 ? `<button type="button" data-m="all" class="tk-all">▶<span>Run all ${n} at once<small>Each in its own window · Enter pressed</small></span></button>` : '')
-      + `<button type="button" data-m="plain">⌨<span>Plain Claude chat<small>In this project's folder</small></span></button>`; }
-  let termTick = null;
-  const termLoad = fresh => fetch('/api/daily' + (fresh ? '?fresh=1' : '')).then(x => x.json()).then(d => { if (termPop.classList.contains('on')) termPop.innerHTML = termRows(d); }).catch(() => {});
+      + `<button type="button" data-m="plain">⌨<span>Plain Claude chat<small>New character · talk here, in ${esc(PLACE || 'your work folder')}</small></span></button>`; }
+  /* ⌨ Plain Claude chat (Cory's Jam 5fc7085b, 14 Dec 2026): no Terminal window. A new character joins the street (someone not out yet, nobody twice),
+     its chat opens here, and Claude runs in daily.json's folder with permissions skipped; he talks to it in the chat panel. */
+  function plainChat() { const out = new Set(roster.map(idOf)); Object.values(TSPEC).forEach(s => out.add(idOf(s)));
+    const pick = pool().find(s => !out.has(idOf(s))); let key = null;
+    if (pick) { const spec = clone(pick); delete spec.key; const base = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'char'; key = base; let n = 2; while (charOf(key)) key = base + '-' + n++;
+      roster.push(Object.assign(spec, { key })); saveRoster(); }
+    pendingChar = key; const r = key && charOf(key);
+    const c = UI.newChat({ title: (PLACE || 'Work') + ' chat', short: r ? r.name : (PLACE || 'Work'), home: 'daily' }); made[c.id] = 1; if (key) brought[c.id] = key;
+    UI.open({ kind: 'chat', id: c.id }); if (UI.sfx) UI.sfx('click');
+    setTimeout(() => { const o = slots[c.id] || slots['idle|' + key]; if (o) { o.pop = 1; o.hop = 1; } }, 80); }
+  let termTick = null, PLACE = '';      // PLACE = the work folder's name from daily.json (kept out of the code)
+  const termLoad = fresh => fetch('/api/daily' + (fresh ? '?fresh=1' : '')).then(x => x.json()).then(d => { PLACE = d.place || ''; if (termPop.classList.contains('on')) termPop.innerHTML = termRows(d); }).catch(() => {});
   termB.onclick = e => { e.stopPropagation(); clearInterval(termTick); if (!termPop.classList.toggle('on')) return; const r = termB.getBoundingClientRect(); termPop.style.left = r.left + 'px'; termPop.innerHTML = '<b>Terminal</b><small style="padding:0 9px 8px;display:block;color:#a99bd6">Loading…</small>';
     termLoad(true); termTick = setInterval(() => { if (termPop.classList.contains('on')) termLoad(false); else clearInterval(termTick); }, 3000); };
   termPop.onclick = e => { const b = e.target.closest('button[data-m]'); if (!b) return; const m = b.dataset.m, was = b.innerHTML; b.style.opacity = .6; termPop.classList.remove('on');
-    fetch('/api/terminal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m === 'plain' ? { p: D.key || '' } : m === 'all' ? { menuAll: true } : { menu: +m }) }).finally(() => { b.style.opacity = ''; b.innerHTML = was; setTimeout(pollTerms, 2500); }); };
+    if (m === 'plain') { b.style.opacity = ''; return plainChat(); }
+    fetch('/api/terminal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m === 'all' ? { menuAll: true } : { menu: +m }) }).finally(() => { b.style.opacity = ''; b.innerHTML = was; setTimeout(pollTerms, 2500); }); };
   /* 🧹 Check windows (Cory's Jam, 13 Dec 2026): closes every Terminal window whose task is finished; the ones that need him jump and say so */
   const chkB = document.createElement('button'); chkB.className = 'tk-add'; chkB.type = 'button'; chkB.textContent = '🧹 Check windows'; chkB.title = 'Close every Terminal window that is finished; the ones that need you start jumping'; dock.insertBefore(chkB, termB.nextSibling);
   chkB.onclick = () => { if (chkB.disabled) return; chkB.disabled = true; chkB.textContent = '🧹 Checking…';
@@ -638,7 +675,7 @@
   addEventListener('keydown', e => { if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return; const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; if (!fdlg.hidden || !tdlg.hidden || document.querySelector('.tk-dlg:not([hidden])')) return; if (document.body.classList.contains('chat-on') || document.body.classList.contains('wb')) return; e.preventDefault(); openFind(); });
   const dlg = document.createElement('div'); dlg.className = 'tk-dlg'; dlg.hidden = true; document.body.append(dlg);
   const known = new Set(), dl = A.ANIME_NAMES.filter(n => !known.has(n) && known.add(n)).map(n => `<option value="${esc(n)}">`).join('');
-  function renderDlg(msg) { const castHtml = roster.map(r => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}</small><button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button></span>`).join('');
+  function renderDlg(msg) { const castHtml = roster.map(r => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}</small>${isUsagi(r) ? '<i title="Always on the street">🌙</i>' : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`).join('');
     dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Add an anime"><header><b>Add an anime <i>· 東京</i></b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkform" autocomplete="off"><input type="text" id="tkanime" list="tkknown" placeholder="Type an anime, like Bleach" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkknown">${dl}</datalist><select id="tkwho" aria-label="Which character" hidden></select><button type="submit" class="tk-go">Add</button></form>
       <div class="tk-pv" id="tkprev"></div>
@@ -668,8 +705,8 @@
   const openFocus = () => setTimeout(() => { const n = dlg.querySelector('#tkanime'); if (n) n.focus(); }, 20);
   dlg.addEventListener('click', e => { if (e.target === dlg) return closeDlg(); const b = e.target.closest('button'); if (!b || b.type === 'submit') return;
     if (b.dataset.close !== undefined) return closeDlg();
-    if (b.dataset.rm) { if (roster.length <= 1) return renderDlg('Keep at least one character on the street.'); roster = roster.filter(r => r.key !== b.dataset.rm); saveRoster(); Object.keys(MAP).forEach(k => { if (MAP[k] === b.dataset.rm) delete MAP[k]; }); saveMap(); return renderDlg(); }
-    if (b.dataset.reset !== undefined) { roster = A.STARTERS.map(clone); saveRoster(); return renderDlg('Back to the first six.'); } });
+    if (b.dataset.rm) { if (isUsagi(charOf(b.dataset.rm))) return renderDlg('Sailor Moon always stays on the street.'); if (roster.length <= 1) return renderDlg('Keep at least one character on the street.'); roster = roster.filter(r => r.key !== b.dataset.rm); saveRoster(); Object.keys(MAP).forEach(k => { if (MAP[k] === b.dataset.rm) delete MAP[k]; }); saveMap(); return renderDlg(); }
+    if (b.dataset.reset !== undefined) { roster = A.STARTERS.map(clone); pinUsagi(); saveRoster(); return renderDlg('Back to the first six, with Sailor Moon.'); } });
   addEventListener('keydown', e => { if (!dlg.hidden && e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); closeDlg(); } }, true);
   dlg.addEventListener('keydown', e => e.stopPropagation());      // typing a name never sets off a shortcut (M, V, F…)
 
