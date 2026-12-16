@@ -180,20 +180,20 @@ const wet = (px, py) => LAKE.some(l => inEl(px, py, l)) && !ISLE.some(l => inEl(
           c = mix(uS, uM, smoothstep(0.30, 0.46, tt)); c = mix(c, uH, smoothstep(0.58, 0.74, tt)); c *= uB; }
         c *= uTint; c = mix(c, uFog, smoothstep(22.0, 95.0, length(cameraPosition - vW))*0.92); gl_FragColor = vec4(c, 1.0); }` });
   const LEAVES = [['#184f30', '#74c25a'], ['#1f5c36', '#8bd063'], ['#27683c', '#a0da6c'], ['#1a5534', '#63b356']].map(([a, b]) => leafMat(a, b)), BLOSSOM_P = paintTex('brush.png'), BLOSSOM = leafMat('#b5607a', '#ffdcd4', blossomClumpTex), CH = [BLOSSOM, leafMat('#bf6c84', '#ffe6dd', blossomClumpTex), leafMat('#ab5874', '#fbd0cc', blossomClumpTex), leafMat('#c98a9a', '#fff0e8', blossomClumpTex)];      // her original 3D cherry blossom, restored 11/17 (the brush-painted version is kept in _iterations/meadow-with-brush-trees.js)
-  /* bark: ridges running up the trunk, finer grain, cracks across, darker in the crevices, moss creeping up from the roots */
-  const BARK_P = paintTex('bark.jpg', true); const barkMat = moss => new THREE.ShaderMaterial({ uniforms: Object.assign(shared(), { uMoss: { value: moss }, uBark: { value: BARK_P } }),
+  /* bark (12/14): the Poly Haven "sakura_bark" scan (CC0), picked in the world sampler: its own colour, bumps from the normal map and darker crevices, lit by the meadow's sun, moss creeping up from the roots */
+  const CB = ['diff', 'nor', 'arm'].map(n => paintTex('cherry-bark-' + n + '.jpg', true));
+  const barkMat = moss => new THREE.ShaderMaterial({ extensions: { derivatives: true }, uniforms: Object.assign(shared(), { uMoss: { value: moss }, map: { value: CB[0] }, nmap: { value: CB[1] }, arm: { value: CB[2] } }),
     vertexShader: `varying vec3 vN,vW; varying vec2 vUv; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vN = normalize(mat3(modelMatrix) * normal); vW = w.xyz; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec3 uSun,uSunCol,uTint,uFog; uniform float uMoss,uTime,uNight; uniform sampler2D uBark; varying vec3 vN,vW; varying vec2 vUv;
-      void main(){ float u = vUv.x*6.2831, v = vW.y*1.15; float warp = sin(v*2.3 + sin(u*2.0)*1.5)*0.6 + sin(v*5.1 + u)*0.25;
-        float ridge = 0.5 + 0.5*sin(u*8.0 + warp*1.2); float fine = 0.5 + 0.5*sin(u*23.0 + sin(v*9.0)*2.0 + v*1.7); float crack = smoothstep(0.1, 0.45, abs(sin(v*3.6 + sin(u*3.0)*1.4)));
-        float b = clamp(ridge*0.6 + fine*0.25 + crack*0.15, 0.0, 1.0);
-        float sk = dot(texture2D(uBark, vec2(vUv.x*1.0, vW.y*0.16)).rgb, vec3(0.3,0.59,0.11)); vec3 c = mix(vec3(0.45,0.3,0.22), vec3(0.7,0.52,0.37), smoothstep(0.35, 0.8, sk));       // hand-painted trunk: smooth warm brown with soft lighter brush streaks (the painted tree's colours)
-        float m = uMoss * smoothstep(0.16, 0.0, vUv.y) * (0.55 + 0.45*sin(u*2.0 + 1.0)); c = mix(c, vec3(0.36,0.5,0.28), clamp(m, 0.0, 0.6));
-        vec3 n = normalize(vN); vec3 L = normalize(vec3(uSun.x, max(uSun.y, 0.25), 0.6)); float l = smoothstep(0.05, 0.95, dot(n, L)*0.5 + 0.5);
-        c *= 0.6 + 0.5*l; c = mix(c, vec3(0.29,0.18,0.15), (1.0 - l)*0.35);
+    fragmentShader: `uniform vec3 uSun,uSunCol,uTint,uFog; uniform float uMoss,uTime,uNight; uniform sampler2D map, nmap, arm; varying vec3 vN,vW; varying vec2 vUv;
+      void main(){ vec2 st = vec2(vUv.x*2.0, vW.y*0.45); vec3 alb = texture2D(map, st).rgb; float ao = texture2D(arm, st).r;
+        vec3 n0 = normalize(vN); vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(st), du2 = dFdy(st); vec3 t = dp1*du2.y - dp2*du1.y, b = dp2*du1.x - dp1*du2.x;      // bumps from the scan's normal map, without needing tangents on the trunk
+        float s = inversesqrt(max(max(dot(t,t), dot(b,b)), 1e-12)); vec3 n = normalize(mat3(t*s, b*s, n0) * (texture2D(nmap, st).rgb*2.0-1.0)); if (length(du1) > 0.5) n = n0;
+        float u = vUv.x*6.2831; float m = uMoss * smoothstep(0.16, 0.0, vUv.y) * (0.55 + 0.45*sin(u*2.0 + 1.0)); vec3 c = mix(alb, vec3(0.36,0.5,0.28)*(0.6+0.6*ao), clamp(m, 0.0, 0.6));
+        vec3 L = normalize(vec3(uSun.x, max(uSun.y, 0.25), 0.6)); float l = smoothstep(0.05, 0.95, dot(n, L)*0.5 + 0.5);
+        c *= (0.62 + 0.62*l) * mix(0.55, 1.0, ao); c = mix(c, c*vec3(0.62,0.6,0.75), (1.0 - l)*0.35);
         float crown = mix(0.62, mix(1.0, 0.6, smoothstep(0.35, 1.0, vUv.y)), uMoss);                                             // the crown shades the boughs and the top of the trunk
-        float dp = sin(vW.y*3.1 + uTime*0.6 + vW.x*2.0) * sin(vW.x*4.3 - uTime*0.4 + vW.z*3.0); crown += max(dp, 0.0) * 0.3 * (1.0 - crown) * (1.0 - uNight); c *= crown;      // with spots of sunlight coming through the blossom, drifting as it sways c *= mix(0.8, 1.0, smoothstep(0.0, 0.1, vUv.y)) * mix(1.0, 0.85, uMoss * smoothstep(0.7, 1.0, vUv.y));       // darker where it meets the ground and under the leaves
-        float fr = 1.0 - max(dot(n, normalize(cameraPosition - vW)), 0.0); c *= 1.0 - 0.35 * pow(fr, 2.0) * (1.0 - l); c += uSunCol * pow(fr, 3.0) * l * 0.22;
+        float dp = sin(vW.y*3.1 + uTime*0.6 + vW.x*2.0) * sin(vW.x*4.3 - uTime*0.4 + vW.z*3.0); crown += max(dp, 0.0) * 0.3 * (1.0 - crown) * (1.0 - uNight); c *= crown;      // with spots of sunlight coming through the blossom, drifting as it sways
+        float fr = 1.0 - max(dot(n0, normalize(cameraPosition - vW)), 0.0); c += uSunCol * pow(fr, 3.0) * l * 0.18;
         c *= uTint; c = mix(c, uFog, smoothstep(22.0, 95.0, length(cameraPosition - vW))*0.92); gl_FragColor = vec4(c, 1.0); }` });
   const trunkM = barkMat(1), barkM = barkMat(0);
   /* a trunk is a bent tube: wide and flared at the roots, tapering upward, with a slightly lumpy outline */

@@ -800,3 +800,8 @@ body.wb .kgbtn, body.full .kgbtn { opacity:0; pointer-events:none; }      /* ins
 #sync .nextp { max-width:330px; } #sync .nextp h3 { font-size:17px; } #sync .nextp p { margin:0 0 12px; font-size:14px; line-height:1.45; font-weight:500; color:var(--soft); }
 .syncgo { all:unset; cursor:pointer; display:inline-block; background:var(--green); color:#fff; font-size:14px; font-weight:700; padding:8px 16px; border-radius:999px; transition:background .18s, transform .18s; }
 .syncgo:hover { background:var(--green-d); } .syncgo:active { transform:scale(.96); } .syncgo[disabled] { opacity:.6; cursor:default; } .syncgo[hidden] { display:none; }
+
+/* 15 Dec 2026: the project menu opens over an open chat (it used to drop down behind it) */
+.proj.open { z-index:41; }
+/* 15 Dec 2026: no Checkpoint button; the project is checkpointed every night by itself, and "checkpoint" typed in a chat still works */
+#ckpt { display:none !important; }
