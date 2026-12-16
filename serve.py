@@ -15,6 +15,8 @@ Only listens on this computer (127.0.0.1).
 import http.server, os, sys, urllib.request, urllib.error, mimetypes, shutil, json
 import terminals      # Cory's Terminal to-dos (Tokyo world)
 import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo world)
+import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and press the Jam extension
+import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -525,7 +527,7 @@ def run(pk, c):
                 text = f"(This chat is about the prototype in {c['ctx']} of this project.)\n\n{text}"
             home = c.get('cwd') if c.get('cwd') and os.path.isdir(c['cwd']) else None      # ⌨ Plain Claude chat (Cory's Jam 5fc7085b, 14 Dec 2026): a chat that runs in another folder (daily.json 'folder') like his Terminal Claude: no prototype rules, no guard, permissions skipped
             if home:
-                cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOME_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--chrome']
+                cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOME_RULES + (meetnotes.rules() if c.get('home') == 'meet' else '') + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--chrome']
             else:
                 cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOUSE_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--settings', CHAT_SETTINGS, '--chrome']      # --chrome: a chat may LOOK at live sites in her own Chrome (guard.py keeps it off local pages)
             if c.get('session'):
@@ -1111,6 +1113,13 @@ def api(h, method, path, body):
         signoff.check_soon(0); return 200, {'ok': True}
     if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
         return 200, {'windows': terminals.listing()}
+    if u.path == '/api/meetnotes':                           # 📝 Meeting notes pane (Cory's Jam 3e52e77e, 15 Dec 2026): GET one date's sections, POST saves one section
+        if method == 'POST':
+            return meetnotes.save(body)
+        qn = parse_qs(u.query)
+        return meetnotes.get((qn.get('date') or [''])[0], show=(qn.get('show') or [''])[0] == '1')
+    if method == 'POST' and u.path == '/api/jam':          # 🔴 Jam (Cory's Jam a95be5b0, 15 Dec 2026): bring Chrome forward and press its Jam toolbar button; he picks the window
+        return jamclick.press(dry=bool(body.get('dry')))
     if method == 'POST' and u.path == '/api/termcheck':      # 🧹 Check windows (Cory's Jam, 13 Dec 2026): close every finished one, count the ones that need him
         return 200, terminals.check_all()
     if u.path == '/api/termbrief':                          # Talk panel (Cory's Jam 70ca1a69, 13 Dec 2026): what a window is doing + the one thing it needs from him
@@ -1321,6 +1330,9 @@ def api(h, method, path, body):
                 if not os.path.isdir(folder):
                     return 400, {'error': 'daily.json has no folder'}
                 c.update(cwd=folder, home='daily')
+            elif body.get('chat', {}).get('home') == 'meet':       # 📝 Meeting notes chat: runs in data/meeting-notes, with meetnotes.rules() added
+                os.makedirs(meetnotes.NOTES, exist_ok=True)
+                c.update(cwd=meetnotes.NOTES, home='meet')
             if not find(pk, c['id']):
                 chats(pk).append(c)
                 save(pk)
@@ -1475,7 +1487,8 @@ def _upload(self):
     q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
     name = _re.sub(r'[^A-Za-z0-9._-]+', '-', os.path.basename(q.get('name', ['file'])[0]))[-80:].strip('.-') or 'file'
     n = int(self.headers.get('Content-Length') or 0)
-    if n <= 0 or n > 300 * 1024 * 1024:
+    big = name.lower().rsplit('.', 1)[-1] in ('mov', 'mp4', 'm4v', 'webm', 'mkv', 'm4a', 'mp3', 'wav', 'aac')      # 📝 a meeting recording can be many GB (15 Dec 2026)
+    if n <= 0 or n > (30 * 1024 ** 3 if big else 300 * 1024 * 1024):
         return self._json(400, {'error': 'size'})
     path = os.path.join(UPLOADS, time.strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:6] + '-' + name)
     with open(path, 'wb') as f:

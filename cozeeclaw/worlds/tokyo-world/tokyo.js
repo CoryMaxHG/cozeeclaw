@@ -15,6 +15,7 @@
   let roster = load('tokyo-roster', null); if (!Array.isArray(roster) || !roster.length) roster = A.STARTERS.map(clone);
   roster = roster.map(r => { if (r && r.name === 'Ash' && r.anime === 'Pokémon' && r.outfit !== 'trainer') { const k = ((window.ANIME_CAST || {})['Pokémon'] || []).find(x => x.name === 'Ash'); if (k) return Object.assign(JSON.parse(JSON.stringify(k)), { anime: 'Pokémon', key: r.key }); } return r; });      // 11 Dec 2026: Ash's real outfit, cap and Pikachu (Cory)
   roster = roster.map(r => { if (r && r.outfit === 'hero' && ((r.name === 'Sakuragi' && r.anime === 'Slam Dunk') || (r.name === 'Usagi' && r.anime === 'Sailor Moon'))) { const k = A.fromAnime(r.anime); if (k && k.name === r.name) return Object.assign(k, { key: r.key }); } return r; });      // 11 Dec 2026: Sakuragi's red #10 kit, Usagi's sailor-fighter suit
+  roster = roster.map(r => { if (!r || r.img) return r; const k = ((window.ANIME_CAST || {})[r.anime] || []).find(x => x.name === r.name); return k ? Object.assign(JSON.parse(JSON.stringify(k)), { anime: r.anime, key: r.key }) : r; });      // 15 Dec 2026 (Cory, Jam 4f7a7518): a saved character always wears its current cast look, so fixed outfits reach characters already on the street
   { const seen = new Set(); roster = roster.filter(r => { if (!r || r.img === 'hoshi') return false; const id = r.name + '|' + r.anime; if (seen.has(id)) return false; seen.add(id); return true; }); }      // 11 Dec 2026: Hoshi removed; never the same character twice (Cory)
   /* Sailor Moon always on screen (Cory's Jam dec0d803, 14 Dec 2026): Usagi is never taken off the street, stands first in the cast,
      and is drawn in front of everyone. Any other character can be removed. */
@@ -78,6 +79,10 @@
     body.world-tokyo #tod button[data-t]:not([data-t="night"]), body.world-tokyo #tod .todsep + button[data-t="dawn"] { display:none; }
     body.world-tokyo .hint { left:auto; right:76px; transform:none; }      /* the dock grew (🧹 Check windows): the hint moves to the right */
     .tk-dock { position:fixed; left:20px; bottom:20px; z-index:9; display:flex; gap:8px; transition:left .3s; }
+    .tk-where { position:fixed; left:22px; bottom:70px; z-index:8; pointer-events:none; display:flex; flex-direction:column; gap:1px; padding:7px 14px 8px; border-radius:12px; background:#140c26b8; color:#fff; box-shadow:0 4px 16px #0004; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); transition:left .3s; }
+    .tk-where b { font-size:15px; font-weight:900; letter-spacing:.2px; } .tk-where small { font-size:12px; font-weight:700; opacity:.78; } .tk-where[hidden] { display:none; }
+    body.chat-on .tk-where { left:calc(min(var(--cw, 364px), 100vw - 40px) + 42px); }
+    body.wb .tk-where, body.beside .tk-where, body.leaving .tk-where { display:none !important; }
     body.chat-on .tk-dock { left:calc(min(var(--cw, 364px), 100vw - 40px) + 40px); }
     body.wb .tk-dock, body.beside .tk-dock, body.leaving .tk-dock, body.wb .tk-pop, body.beside .tk-pop { display:none !important; }
     .tk-pop { position:fixed; z-index:30; bottom:70px; display:none; background:#17112ef5; color:#f4f0ff; backdrop-filter:blur(14px); border:1px solid #ff4fd855; border-radius:18px; padding:10px; box-shadow:0 0 30px -10px #ff4fd8, 0 20px 40px -18px #000; font-family:var(--body, system-ui); min-width:250px; }
@@ -132,7 +137,7 @@
   const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.ceil(w * DPR); c.height = Math.ceil(h * DPR); const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); return [c, g]; };
   const NEON = ['#ff3ea5', '#2ef2ff', '#ffd23e', '#ff4848', '#4dff88', '#b46bff', '#ff8a3a'];
-  const WORDS = ['居酒屋', 'ラーメン', 'カラオケ', '漫画', 'ホテル', '寿司', '焼鳥', '東京', '夜', 'ゲーム', '酒', 'バー', '麺', '書店', '喫茶'];
+  const WORDS = ['BAR', 'SOBA', 'SUSHI', 'MANGA', 'HOTEL', 'CAFE', 'GAMES', 'TOKYO', 'OPEN', 'RAMEN', 'BOOKS', 'NIGHT', 'PUB', 'TEA', 'DINER'];      // English only (Cory, Jam c5c9d151)
   const FARX = 50, NEARX = 24;
   function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function glowText(g, txt, x, y, size, col, vertical) { g.save(); g.font = `900 ${size}px "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = col; g.shadowBlur = size * .9; g.fillStyle = col;
@@ -140,7 +145,79 @@
     draw(); g.shadowBlur = size * .3; g.fillStyle = '#fff'; g.globalAlpha = .85; draw(); g.restore(); }
 
   /* which scene: Takemichi's rainy Tokyo street (drawn below), or another character's home from scenes.js. Kept in this browser. */
-  let SCENE = load('tokyo-scene2', 'studio'); const SC = () => SCENE !== 'tokyo' && window.TK_SCENES ? window.TK_SCENES[SCENE] : null;
+  let SCENE = load('tokyo-scene2', 'tokyo'); if (SCENE === 'studio') SCENE = 'tokyo';      /* the parchment studio is gone: no anime of its own (Cory, Jam c5c9d151) */ const SC = () => SCENE !== 'tokyo' && window.TK_SCENES ? window.TK_SCENES[SCENE] : null;
+  /* painted backdrops (Cory, 15 Dec 2026, Jam 32d1df55: "I want these type of graphics" like the meadow): hand-painted anime-style
+     scenery in paint/, one per kind of place, made with an image model, nano-banana-3 (original scenery, no characters) and upscaled 2x.
+     A place with a painting shows it full screen instead of its code-drawn panorama; the code drawing stays as the fallback while
+     it loads and for the Time Chamber, the parchment studio and the void realms. LOOKS light the characters to match each painting. */
+  const PAINT_OWN = { tokyo: 'tokyo-night', island: 'kamehouse', leaf: 'leaf-gate', sea: 'deck', shrine: 'shrine', gym: 'kamogawa' };      // iconic paintings (Jam bb06cd9e): the real Kame House, the Leaf gate under the Hokage faces, Kamogawa Gym
+  const PAINT_KIND = { village: 'village', city: 'city', forest: 'forest', desert: 'desert', sea: 'beach', temple: 'temple', school: 'school', court: 'court', field: 'field', ring: 'ring', dojo: 'dojo', wall: 'wall', alien: 'alien', arena: 'arena', valley: 'valley' };
+  const PAINT_NIGHT = { city: 'city-night', forest: 'forest-night', temple: 'shrine' };
+  const NIGHTP = new Set(['tokyo-night', 'city-night', 'forest-night', 'shrine', 'toman']), SHINY = new Set(['tokyo-night', 'dojo', 'court', 'school', 'toman', 'shohoku', 'butterfly']);
+  const DAY = { rim: '#fff4dc', tint: '#ffe2b4', mode: 'soft-light', ta: .3, ra: .75, amb: '#4a3a6a', sh: '#5a4030' };
+  const LOOKS = { 'tokyo-night': { rim: '#ff8ae6', tint: '#5a4ab0', mode: 'multiply', ta: .26, ra: .85, amb: '#120a2a', sh: '#05030c' },
+    toman: { rim: '#ff9a6a', tint: '#3a3a8a', mode: 'multiply', ta: .24, ra: .8, amb: '#0a0a20', sh: '#05050c' },
+    'city-night': { rim: '#ffd88a', tint: '#3a4a9a', mode: 'multiply', ta: .24, ra: .7, amb: '#0a0e24', sh: '#05060f' },
+    'forest-night': { rim: '#a8d8ff', tint: '#2a3a8a', mode: 'multiply', ta: .3, ra: .75, amb: '#060a1a', sh: '#03060c' },
+    shrine: { rim: '#ffb070', tint: '#b05a7a', mode: 'multiply', ta: .2, ra: .8, amb: '#1a0a20', sh: '#140810' },
+    desert: Object.assign({}, DAY, { tint: '#ffcf8a', ta: .34 }), alien: Object.assign({}, DAY, { rim: '#eaffd0', tint: '#9ae0b0', amb: '#1a4a4a', sh: '#1a3a30' }),
+    ring: Object.assign({}, DAY, { rim: '#ffffff', tint: '#d8e4ff', amb: '#1a1a3a', sh: '#1a2030' }) };
+  const paintOf = id => { if (PAINT_OWN[id]) return PAINT_OWN[id]; const s = window.TK_SCENES && window.TK_SCENES[id]; if (s && s.paint) return s.paint; return s && s.paintKind ? (s.paintNight && PAINT_NIGHT[s.paintKind]) || PAINT_KIND[s.paintKind] || null : null; };
+  const PIMG = {}; let PAINTED = null, LIT = new WeakMap();
+  function pimg(n, then) { let im = PIMG[n]; if (!im) { im = PIMG[n] = new Image(); im.decoding = 'async'; im.src = 'worlds/tokyo-world/paint/' + n + '.jpg'; } if (then && !(im.complete && im.naturalWidth)) im.addEventListener('load', then, { once: true }); return im.complete && im.naturalWidth ? im : null; }
+  /* cover the canvas with the painting, horizon kept near the top */
+  function coverPaint(g, im, w, h) { const k = Math.max(w / im.naturalWidth, h / im.naturalHeight), dw = im.naturalWidth * k, dh = im.naturalHeight * k; g.imageSmoothingQuality = 'high'; g.drawImage(im, (w - dw) / 2, -(dh - h) * .3, dw, dh); }
+  /* the walking plane of each painting (Cory, Jam c5c9d151, 15 Dec 2026): "make them strict to the walking plane… she shouldn't be in the water".
+     [u, v] corners of the ground you can stand on, as fractions of the painting (0,0 = top left). Feet stay inside it; only fliers leave it, in the air. */
+  const GROUND = {
+    alien: [[.05, .5], [.95, .5], [1, .95], [0, .95]],
+    arena: [[.1, .4], [.9, .4], [1, .75], [1, 1], [0, 1], [0, .75]],
+    beach: [[.02, .4], [.98, .4], [1, 1], [.45, 1], [0, .72]],
+    butterfly: [[.15, .58], [.87, .58], [1, .8], [1, 1], [0, 1], [0, .8]],
+    'city-night': [[.15, .47], [.85, .47], [1, .75], [1, 1], [0, 1], [0, .75]],
+    city: [[.1, .45], [.9, .45], [1, .6], [1, 1], [0, 1], [0, .6]],
+    court: [[.08, .3], [1, .3], [1, 1], [0, 1], [0, .6]],
+    deck: [[.5, .38], [.85, .33], [.95, .55], [1, .8], [1, 1], [0, 1], [0, .72], [.2, .55]],
+    desert: [[.15, .5], [.85, .5], [1, .75], [1, 1], [0, 1], [0, .75]],
+    dojo: [[.15, .38], [.85, .38], [1, .65], [1, 1], [0, 1], [0, .65]],
+    field: [[0, .4], [1, .4], [1, 1], [0, 1]],
+    'forest-night': [[.05, .52], [.95, .52], [1, .95], [0, .95]],
+    forest: [[.05, .45], [.95, .45], [.92, .92], [.08, .92]],
+    gym: [[.15, .45], [.85, .45], [1, .7], [1, 1], [0, 1], [0, .7]],
+    hillvillage: [[.15, .42], [.88, .42], [.85, .7], [1, .85], [1, 1], [0, 1], [0, .85], [.15, .7]],
+    kamehouse: [[.38, .45], [.65, .45], [.85, .52], [.97, .63], [.9, .78], [.7, .88], [.35, .88], [.16, .8], [.05, .66], [.15, .53]],
+    kamogawa: [[.08, .6], [.92, .6], [1, .75], [1, 1], [0, 1], [0, .75]],
+    'leaf-gate': [[.12, .72], [.88, .72], [.9, 1], [.1, 1]],
+    ring: [[.03, .38], [.97, .38], [1, 1], [0, 1]],
+    school: [[.25, .42], [.6, .42], [.95, .55], [1, 1], [.22, 1], [.2, .6]],
+    shohoku: [[.05, .48], [.9, .48], [.95, 1], [0, 1]],
+    shrine: [[.07, .43], [.93, .43], [.93, 1], [.07, 1]],
+    temple: [[.08, .32], [.92, .32], [.95, 1], [.05, 1]],
+    'tokyo-night': [[.35, .48], [.78, .48], [.95, .7], [1, 1], [0, 1], [0, .8], [.2, .62]],
+    toman: [[.34, .38], [.68, .38], [.74, .7], [.8, 1], [.2, 1], [.28, .65]],
+    valley: [[.05, .5], [.95, .5], [1, 1], [0, 1]],
+    village: [[.12, .45], [.92, .45], [.88, .75], [1, .85], [1, 1], [0, 1], [0, .85], [.12, .75]],
+    wall: [[.2, .55], [.85, .55], [.95, .7], [1, 1], [0, 1], [.02, .65]] };
+  let GR = null;      // this painting's ground on screen: { pts, y0, y1 }
+  function groundFor(pn, im, RW, RH) { const poly = GROUND[pn]; if (!poly || !im) return null;      // same maths as coverPaint, then the far layer is drawn FARX to the left
+    const cw = RW + FARX * 2, ch = RH + 8, k = Math.max(cw / im.naturalWidth, ch / im.naturalHeight), dw = im.naturalWidth * k, dh = im.naturalHeight * k, ox = (cw - dw) / 2 - FARX, oy = -(dh - ch) * .3;
+    const pts = poly.map(([u, v]) => [ox + u * dw, oy + v * dh]), ys = pts.map(q => q[1]), y0 = Math.max(RH * .33, Math.min(...ys)), y1 = Math.min(RH * .96, Math.max(...ys));
+    return y1 - y0 > 20 ? { pts, y0, y1 } : null; }
+  function span(y) { const P = GR.pts; let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; if ((a[1] - y) * (b[1] - y) > 0) continue; if (a[1] === b[1]) { lo = Math.min(lo, a[0], b[0]); hi = Math.max(hi, a[0], b[0]); continue; } const x = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    return lo < hi ? [lo, hi] : null; }
+  window.TK_GROUND = { get: () => GR, lane: (d, pad) => lane(d, pad || 0), feetY: d => feetY(d) };      // for headless checks
+  const feetY = d => GR ? GR.y0 + d * (GR.y1 - GR.y0) : PAINTED ? H * .35 + d * H * .6 : H * .28 + d * H * .67;      // they walk anywhere over ~80% of the screen (Cory, 10 Dec 2026); on a painting, only on its ground
+  function lane(d, pad) { let l = bL, r = bR; const sp = GR && span(feetY(d)); if (sp) { l = Math.max(l, sp[0] + pad); r = Math.min(r, sp[1] - pad); } if (r - l < 10) { const m = sp ? (sp[0] + sp[1]) / 2 : (l + r) / 2; l = m - 5; r = m + 5; } return [l, r]; }
+  /* a character lit like the painting around it: the scene's colour grade, light from above, shade toward the feet and a rim of light
+     on every top edge (the silhouette minus itself nudged down). Cached per sprite frame per painting. */
+  function lit(im) { if (!PAINTED) return im; const L = LIT.get(im); if (L && L.k === PAINTED) return L.c;
+    const lk = LOOKS[PAINTED] || DAY, w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    g.drawImage(im, 0, 0); g.globalCompositeOperation = lk.mode; g.globalAlpha = lk.ta; g.fillStyle = lk.tint; g.fillRect(0, 0, w, h); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
+    g.globalCompositeOperation = 'source-atop'; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, hexA(lk.rim, .18)); gr.addColorStop(.42, hexA(lk.rim, 0)); gr.addColorStop(.72, hexA(lk.amb, 0)); gr.addColorStop(1, hexA(lk.amb, .34)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const m = document.createElement('canvas'); m.width = w; m.height = h; const q = m.getContext('2d'), d = Math.max(2, Math.round(w * .014));
+    q.drawImage(im, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = lk.rim; q.fillRect(0, 0, w, h); q.globalCompositeOperation = 'destination-out'; q.drawImage(im, 0, d); q.drawImage(im, d * .7, d * .7); q.drawImage(im, -d * .7, d * .7);
+    g.globalAlpha = lk.ra; g.drawImage(m, 0, 0); g.globalAlpha = 1; LIT.set(im, { k: PAINTED, c }); return c; }
   function buildScene(kind) { const sc = SC(), w = W + (kind === 'far' ? FARX : NEARX) * 2, [c, g] = mk(w, H), r = rng(kind === 'far' ? 11 : 31);
     if (kind === 'near') { signs = []; shopLights = []; frogR = null; }
     sc[kind](g, w, H, { yS, yR, r, frog: (x, y, fw, fh) => { frogR = { x, y, w: fw, h: fh }; } }); return c; }
@@ -176,19 +253,19 @@
         g.fillStyle = '#7aa6c8'; for (let k = 0; k < 3; k++) g.fillRect(sx + 10, sy + 40 + k * 22, sw - 20, 4); g.fillStyle = '#ffffff'; g.fillRect(sx + sw / 2 - 1, sy + 22, 2, shopH - 22); shopLights.push([sx + sw / 2, sw, '#cfeaff', .32]); }
       else if (type === 'ramen') { g.fillStyle = '#3a2218'; g.fillRect(sx, sy, sw, shopH); const gl = g.createLinearGradient(0, sy + 30, 0, yS); gl.addColorStop(0, '#ffcf7a'); gl.addColorStop(1, '#ff9a3a'); g.fillStyle = gl; g.fillRect(sx + 14, sy + 30, sw - 28, shopH - 30);
         const pn = 4, pw = (sw - 28) / pn; for (let k = 0; k < pn; k++) { g.fillStyle = '#c8232c'; g.fillRect(sx + 14 + k * pw + 1, sy + 26, pw - 2, shopH * .42); }
-        g.save(); g.font = `900 ${Math.round(shopH * .2)}px "Hiragino Sans", sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'ラーメン'].forEach((ch, k) => g.fillText(ch, sx + 14 + (k + .5) * pw, sy + 26 + shopH * .21)); g.restore();
-        g.fillStyle = '#2a1810'; g.fillRect(sx, sy, sw, 26); glowText(g, '麺屋', sx + sw / 2, sy + 13, 17, '#ffd23e');
+        g.save(); g.font = `900 ${Math.round(shopH * .2)}px "Hiragino Sans", sans-serif`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; [...'SOBA'].forEach((ch, k) => g.fillText(ch, sx + 14 + (k + .5) * pw, sy + 26 + shopH * .21)); g.restore();
+        g.fillStyle = '#2a1810'; g.fillRect(sx, sy, sw, 26); glowText(g, 'NOODLES', sx + sw / 2, sy + 13, 17, '#ffd23e');
         [sx + 4, sx + sw - 4].forEach(lx => { const ly = sy + 50, lg = g.createRadialGradient(lx, ly, 2, lx, ly, 46); lg.addColorStop(0, '#ff5a3a88'); lg.addColorStop(1, '#ff5a3a00'); g.fillStyle = lg; g.fillRect(lx - 46, ly - 46, 92, 92);
           g.fillStyle = '#e8322c'; g.beginPath(); g.ellipse(lx, ly, 12, 17, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#7a1010'; g.lineWidth = 1; for (let k = -2; k <= 2; k++) { g.beginPath(); g.ellipse(lx, ly + k * 6, 12 * Math.cos(k * .3), 1.2, 0, 0, Math.PI * 2); g.stroke(); } g.fillStyle = '#1a1010'; g.fillRect(lx - 7, ly - 19, 14, 4); g.fillRect(lx - 7, ly + 15, 14, 4);
           if (!frogR) frogR = { x: lx - 16, y: ly - 22, w: 32, h: 44 }; });
         shopLights.push([sx + sw / 2, sw, '#ffb04a', .4]); }
-      else if (type === 'arcade') { const gr = g.createLinearGradient(0, sy, 0, yS); gr.addColorStop(0, '#5a1a8a'); gr.addColorStop(1, '#ff4fd8'); g.fillStyle = gr; g.fillRect(sx, sy + 28, sw, shopH - 28); g.fillStyle = '#140a26'; g.fillRect(sx, sy, sw, 28); glowText(g, 'ゲームセンター', sx + sw / 2, sy + 14, 15, '#ff3ea5');
+      else if (type === 'arcade') { const gr = g.createLinearGradient(0, sy, 0, yS); gr.addColorStop(0, '#5a1a8a'); gr.addColorStop(1, '#ff4fd8'); g.fillStyle = gr; g.fillRect(sx, sy + 28, sw, shopH - 28); g.fillStyle = '#140a26'; g.fillRect(sx, sy, sw, 28); glowText(g, 'GAME CENTER', sx + sw / 2, sy + 14, 13, '#ff3ea5');
         for (let k = 0; k < Math.floor(sw / 46); k++) { const mx = sx + 12 + k * 46; g.fillStyle = '#ffffff2a'; g.fillRect(mx, sy + 44, 34, shopH - 44); g.fillStyle = '#2ef2ff'; g.fillRect(mx + 4, sy + 50, 26, 18); g.fillStyle = '#ffd23e'; g.fillRect(mx + 15, sy + 56, 4, 10); } shopLights.push([sx + sw / 2, sw, '#ff4fd8', .4]); }
       else if (type === 'izakaya') { g.fillStyle = '#221410'; g.fillRect(sx, sy, sw, shopH); g.fillStyle = '#ffb76a'; g.globalAlpha = .55; g.fillRect(sx + 18, sy + 34, sw - 36, shopH - 34); g.globalAlpha = 1; g.fillStyle = '#3a2418'; for (let k = 0; k < 6; k++) g.fillRect(sx + 18 + k * (sw - 36) / 6, sy + 34, 2, shopH - 34);
         const nl = Math.max(3, Math.floor(sw / 40)); for (let k = 0; k < nl; k++) { const lx = sx + 20 + k * (sw - 40) / (nl - 1), ly = sy + 18, cc = k % 2 ? '#fff3e0' : '#ff3a2a', lg = g.createRadialGradient(lx, ly, 1, lx, ly, 22); lg.addColorStop(0, cc + '99'); lg.addColorStop(1, cc + '00'); g.fillStyle = lg; g.fillRect(lx - 22, ly - 22, 44, 44); g.fillStyle = cc; g.beginPath(); g.ellipse(lx, ly, 8, 11, 0, 0, Math.PI * 2); g.fill(); }
         shopLights.push([sx + sw / 2, sw, '#ff9a4a', .3]); }
-      else if (type === 'karaoke') { g.fillStyle = '#0e1430'; g.fillRect(sx, sy, sw, shopH); g.fillStyle = '#2ef2ff22'; g.fillRect(sx + 10, sy + 40, sw - 20, shopH - 40); glowText(g, 'カラオケ', sx + sw / 2, sy + 22, 22, '#2ef2ff'); for (let k = 0; k < 6; k++) glowText(g, '★', sx + 10 + r() * (sw - 20), sy + 50 + r() * (shopH - 60), 10, '#ffd23e'); shopLights.push([sx + sw / 2, sw, '#2ef2ff', .3]); }
-      else { g.fillStyle = '#3a3a4a'; g.fillRect(sx, sy + 20, sw, shopH - 20); g.fillStyle = '#2a2a38'; for (let k = sy + 24; k < yS; k += 6) g.fillRect(sx, k, sw, 2); g.fillStyle = '#121220'; g.fillRect(sx, sy, sw, 20); glowText(g, '営業終了', sx + sw / 2, sy + 10, 12, '#ff4848'); }
+      else if (type === 'karaoke') { g.fillStyle = '#0e1430'; g.fillRect(sx, sy, sw, shopH); g.fillStyle = '#2ef2ff22'; g.fillRect(sx + 10, sy + 40, sw - 20, shopH - 40); glowText(g, 'KARAOKE', sx + sw / 2, sy + 22, 18, '#2ef2ff'); for (let k = 0; k < 6; k++) glowText(g, '★', sx + 10 + r() * (sw - 20), sy + 50 + r() * (shopH - 60), 10, '#ffd23e'); shopLights.push([sx + sw / 2, sw, '#2ef2ff', .3]); }
+      else { g.fillStyle = '#3a3a4a'; g.fillRect(sx, sy + 20, sw, shopH - 20); g.fillStyle = '#2a2a38'; for (let k = sy + 24; k < yS; k += 6) g.fillRect(sx, k, sw, 2); g.fillStyle = '#121220'; g.fillRect(sx, sy, sw, 20); glowText(g, 'CLOSED', sx + sw / 2, sy + 10, 12, '#ff4848'); }
       /* a vertical neon sign on one side */
       if (r() < .75) { const word = WORDS[Math.floor(r() * WORDS.length)], cc = NEON[Math.floor(r() * NEON.length)], size = 22, vw = 40, vh = word.length * size * 1.08 + 26, vx = r() < .5 ? x + 10 : x + bw - 10 - vw, vy = Math.max(top + 20, sy - vh - 26 - r() * 60);
         g.fillStyle = '#0a0816'; rr(g, vx, vy, vw, vh, 6); g.fill(); g.save(); g.shadowColor = cc; g.shadowBlur = 16; g.strokeStyle = cc; g.lineWidth = 2.4; rr(g, vx + 3, vy + 3, vw - 6, vh - 6, 4); g.stroke(); g.restore();
@@ -227,7 +304,17 @@
      usual proportions (ground at 62% of its height, 34% for open floors), shrunk to fit above the horizon, and its ground strip is
      stretched down to the bottom of the screen. */
   const HZ = .27;
-  function resize() { const dpr = Math.min(2, window.devicePixelRatio || 1), RW = innerWidth, RH = innerHeight; cv.width = Math.round(RW * dpr); cv.height = Math.round(RH * dpr);
+  /* bottom-left: which anime this background is from (Cory, 15 Dec 2026, Jam bb06cd9e: "put something in the bottom left corner saying the name of the anime") */
+  function where() { let el = document.getElementById('tkwhere'); if (!el) { el = document.createElement('div'); el.id = 'tkwhere'; el.className = 'tk-where'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
+    const sc = SCENE !== 'tokyo' && window.TK_SCENES ? window.TK_SCENES[SCENE] : null, anime = sc && sc.anime, name = SCENE === 'tokyo' ? 'Rainy Tokyo street' : sc ? sc.name : '';
+    el.hidden = !anime; el.innerHTML = anime ? `<b>${esc(anime)}</b><small>${esc(name)}</small>` : ''; }
+  function resize() { where(); const dpr = Math.min(2, window.devicePixelRatio || 1), RW = innerWidth, RH = innerHeight; cv.width = Math.round(RW * dpr); cv.height = Math.round(RH * dpr);
+    const pn = paintOf(SCENE), pi = pn && pimg(pn, () => { if (paintOf(SCENE) === pn) resize(); });
+    if (pi) { W = RW; H = RH; DPR = dpr; PAINTED = pn; GR = groundFor(pn, pi, RW, RH); signs = []; shopLights = []; frogR = null;
+      const c = document.createElement('canvas'); c.width = Math.round((RW + FARX * 2) * dpr); c.height = Math.round((RH + 8) * dpr); coverPaint(c.getContext('2d'), pi, c.width, c.height);
+      far = c; near = document.createElement('canvas'); near.width = near.height = 1; yS = Math.round(RH * HZ); yR = Math.round(RH * .95);
+      const night = NIGHTP.has(pn); window.TK_QUIET = true; window.TK_LIGHTBG = !night; B.classList.toggle('dusky', night); B.classList.toggle('tk-light', !night); return; }
+    PAINTED = null; GR = null;
     const scn = SCENE !== 'tokyo' && window.TK_SCENES && window.TK_SCENES[SCENE], lt = scn && (scn.light || scn.deep), fr = lt ? .34 : .62, s = HZ / fr;
     /* paint at panorama size: W and H as the painter sees them; DPR shrinks it back to the real pixels */
     W = RW / s; H = RH; DPR = dpr * s; yS = Math.round(H * fr); yR = Math.round(H * (lt ? .94 : .885));
@@ -246,12 +333,12 @@
   let order = [], bL = 40, bR = 400;
   function plan() { const chats = live(), byChar = {}; let waiting = 0; chats.forEach(c => { const r = assign(c); if (!r) { waiting++; return; } (byChar[r.key] = byChar[r.key] || []).push(c); });
     if (waiting > asked && askMore) { const n = waiting; setTimeout(() => askMore(n), 0); } if (askMore || waiting < asked) asked = waiting;
-    const list = []; roster.forEach(r => { const cs = byChar[r.key] || []; if (cs.length) cs.forEach(c => list.push({ key: c.id, r, c })); else list.push({ key: 'idle|' + r.key, r, c: null }); });
+    const list = []; roster.forEach(r => { const cs = byChar[r.key] || []; if (cs.length) cs.forEach(c => list.push({ key: c.id, r, c })); else if (isUsagi(r)) list.push({ key: 'idle|' + r.key, r, c: null }); });      // only characters with something to do are out (Cory, Jam c5c9d151): a chat or a Terminal window; the rest of the cast waits off-street (Usagi always stays)
     const onStreet = new Set(roster.map(idOf)); TERMS.forEach(w => list.push({ key: 'term|' + w.id, r: termChar(w, onStreet), c: null, term: w }));
     const chatOn = B.classList.contains('chat-on'), panel = document.querySelector('aside.chat, .chat'), pr = chatOn && panel ? panel.getBoundingClientRect().right : 0; bL = Math.max(50, pr + 50); bR = Math.max(bL + 200, W - 50);
     const base = Math.max(100, Math.min(170, H * .185));
     list.forEach((it, k) => { let o = slots[it.key];
-      if (!o) { const x = bL + (bR - bL) * ((k + .5) / list.length) + (Math.random() - .5) * 40, d = Math.random(); o = slots[it.key] = { x, d, tx: x, td: d, dir: Math.random() < .5 ? 1 : -1, mode: 'idle', timer: .5 + Math.random() * 3, ph: 0, blink: 2 + Math.random() * 4, s: .05, pop: 0, seed: Math.random() * 10, lift: 0, hop: 0, cx: x, cy: 0 }; }
+      if (!o) { let x = bL + (bR - bL) * ((k + .5) / list.length) + (Math.random() - .5) * 40; const d = Math.random(); { const [gl, gr] = lane(d, base * .16); x = Math.max(gl, Math.min(gr, x)); } o = slots[it.key] = { x, d, tx: x, td: d, dir: Math.random() < .5 ? 1 : -1, mode: 'idle', timer: .5 + Math.random() * 3, ph: 0, blink: 2 + Math.random() * 4, s: .05, pop: 0, seed: Math.random() * 10, lift: 0, hop: 0, cx: x, cy: 0 }; }
       Object.assign(o, { key: it.key, r: it.r, c: it.c, term: it.term || null, base, gone: false }); });
     Object.keys(slots).forEach(k => { if (!list.some(it => it.key === k)) slots[k].gone = true; });
     order = list.map(it => slots[it.key]); }
@@ -271,9 +358,10 @@
     if (flier && o.mode === 'idle' && o.timer <= dt && !stay && Math.random() < .35) { o.tx = bL + Math.random() * (bR - bL); o.talt = 50 + Math.random() * Math.max(40, top - 50); o.mode = 'fly'; o.fsp = 110 + Math.random() * 80; return; }
     if (o.x < bL - 5 || o.x > bR + 5) { if (o.mode !== 'walk') { o.tx = Math.max(bL + 20, Math.min(bR - 20, o.x)); o.mode = 'walk'; } }
     else if (stay && o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.5; }
-    if (o.mode === 'idle') { o.timer -= dt; if (o.timer <= 0 && !stay) { const span = bR - bL, dist = 108 + Math.random() * Math.min(576, span * .8); let tx = o.x + (Math.random() < .5 ? -1 : 1) * dist; if (tx < bL || tx > bR) tx = o.x - (tx - o.x); o.tx = Math.max(bL, Math.min(bR, tx)); o.td = Math.random(); o.mode = 'walk'; o.speed = 34 + Math.random() * 22; }
+    if (o.mode === 'idle') { o.timer -= dt; if (o.timer <= 0 && !stay) { const span = bR - bL, dist = 108 + Math.random() * Math.min(576, span * .8); let tx = o.x + (Math.random() < .5 ? -1 : 1) * dist; if (tx < bL || tx > bR) tx = o.x - (tx - o.x); o.td = Math.random(); { const [gl, gr] = lane(o.td, o.base * .16); o.tx = Math.max(gl, Math.min(gr, tx)); } o.mode = 'walk'; o.speed = 34 + Math.random() * 22; }
       if (!stay && c && st === 'done' && !c.seen && o.hop <= 0 && Math.random() < dt * .6) o.hop = 1; }
     if (o.mode === 'walk') { const dx = o.tx - o.x, sp = (o.speed || 44) * (.85 + o.d * .3); if (Math.abs(dx) < 2) { o.mode = 'idle'; o.timer = 1.5 + Math.random() * 4.5; } else { o.dir = dx > 0 ? 1 : -1; const mv = Math.min(Math.abs(dx), sp * dt); o.x += o.dir * mv; o.ph += mv / (o.base * .2); o.d += (o.td - o.d) * Math.min(1, dt * .8); } }
+    if (GR) { const [gl, gr] = lane(o.d, o.base * .16), cx = Math.max(gl, Math.min(gr, o.x)); if (cx !== o.x) { o.x += (cx - o.x) * Math.min(1, dt * 5); if (o.mode === 'walk') o.tx = Math.max(gl, Math.min(gr, o.tx)); } }      // never off the painted ground (water, walls, the bikes)
     o.blink -= dt; if (o.blink < -.13) o.blink = 2.5 + Math.random() * 4; if (o.hop > 0) o.hop = Math.max(0, o.hop - dt * 2.2); }
 
   /* ---------- prototypes: billboards ---------- */
@@ -289,13 +377,18 @@
 
   function bubble(x, y, txt, bg, fg, sz) { ctx.save(); ctx.font = `800 ${sz || 13}px system-ui, -apple-system, sans-serif`; const w = Math.max(26, ctx.measureText(txt).width + 18), h = (sz || 13) + 13; ctx.fillStyle = bg; ctx.shadowColor = bg; ctx.shadowBlur = 12; rr(ctx, x - w / 2, y - h, w, h, h / 2); ctx.fill(); ctx.shadowBlur = 0; ctx.beginPath(); ctx.moveTo(x - 5, y - 1); ctx.lineTo(x, y + 6); ctx.lineTo(x + 5, y - 1); ctx.fill(); ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y - h / 2 + .5); ctx.restore(); }
   function label(x, y, top, sub, col, hot) { ctx.save(); ctx.font = '700 13px system-ui, -apple-system, sans-serif'; const w1 = ctx.measureText(top).width; ctx.font = '600 10.5px system-ui, -apple-system, sans-serif'; const w2 = sub ? ctx.measureText(sub).width : 0, w = Math.max(w1, w2) + 20, h = sub ? 36 : 22;
-    const LT = SC() && SC().light; ctx.fillStyle = LT ? (hot ? '#fffaf0fa' : '#fff6e6e6') : hot ? '#1e1640f2' : '#120d26d9'; ctx.strokeStyle = LT ? (hot ? '#4a2c1a' : '#4a2c1a88') : hexA(col, hot ? .95 : .55); ctx.lineWidth = 1.4; ctx.shadowColor = col; ctx.shadowBlur = hot ? 14 : 6; rr(ctx, x - w / 2, y, w, h, 9); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+    const LT = PAINTED ? !NIGHTP.has(PAINTED) : SC() && SC().light; ctx.fillStyle = LT ? (hot ? '#fffaf0fa' : '#fff6e6e6') : hot ? '#1e1640f2' : '#120d26d9'; ctx.strokeStyle = LT ? (hot ? '#4a2c1a' : '#4a2c1a88') : hexA(col, hot ? .95 : .55); ctx.lineWidth = 1.4; ctx.shadowColor = col; ctx.shadowBlur = hot ? 14 : 6; rr(ctx, x - w / 2, y, w, h, 9); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
     ctx.textAlign = 'center'; ctx.fillStyle = LT ? '#3a2214' : '#fff'; ctx.font = '700 13px system-ui, -apple-system, sans-serif'; ctx.fillText(top, x, y + 14.5); if (sub) { ctx.fillStyle = LT ? '#8a5a34' : '#b9a8ff'; ctx.font = '600 10.5px system-ui, -apple-system, sans-serif'; ctx.fillText(sub, x, y + 29); } ctx.restore(); return { x: x - w / 2, y, w, h }; }
   const clip = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n - 1) + '…' : s;
 
   const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3), arc = x => Math.sin(Math.max(0, Math.min(1, x)) * Math.PI);
-  function poseAt(kind, p, h) { const P = (f, lean, sq, lx, jy) => ({ f, lean: lean || 0, sq: sq || 1, lx: lx || 0, jy: jy || 0 });
+  function poseAt(kind, p, h) { const P = (f, lean, sq, lx, jy) => ({ f, lean: lean || 0, sq: sq || 1, lx: lx || 0, jy: jy || 0, al: 1 });
     switch (kind) {
+      case 'teleport': { const T = window.TK_MOVES.TP, X = T.dx * h, Y = T.dy * h;      // Goku's Instant Transmission (Cory, 15 Dec 2026): fingers up, flicker out, pop in ahead and up, Kamehameha
+        if (p < T.out) return P('raise', -.04, 1);
+        if (p < T.gone) { const q = (p - T.out) / (T.gone - T.out); return Object.assign(P('raise', 0, 1 + q * .8), { al: (1 - q) * (Math.floor(p * 90) % 2 ? .4 : 1) }); }
+        if (p < T.back) { const q = (p - T.gone) / (T.back - T.gone); return Object.assign(P('charge', 0, 1.8 - q * .8, X, Y), { al: q * (Math.floor(p * 90) % 2 ? .5 : 1) }); }
+        const q = (p - T.back) / (1 - T.back); return q < .35 ? P('charge', -.1 * ez(q / .2), .93, X - 6, Y) : P('thrust', .12, 1, X + 14 * ez((q - .35) / .15), Y); }
       case 'beam': return p < .35 ? P('charge', -.1 * ez(p / .2), .93, -6) : P('thrust', .12, 1, 14 * ez((p - .35) / .15));
       case 'orb': return p < .3 ? P('charge', -.06, .95) : P('punch', .14, 1, 40 * ez((p - .3) / .25));
       case 'punch': return P('punch', .14 * arc(p), 1, 10 * arc(p));
@@ -318,7 +411,7 @@
     const c = o.c, needs = c && UI.waitNew(c), r = needs ? A.powerOf(o.r) : o.r, sp = sprite(r), hot = hover && hover.slot === o; think(o, dt);
     const sGoal = o.gone ? 0 : 1; o.s += (sGoal - o.s) * Math.min(1, dt * 6); o.lift += ((hot ? 1 : 0) - o.lift) * Math.min(1, dt * 10); if (o.pop) o.pop = Math.max(0, o.pop - dt * .9);
     const T = o.term, st = T ? (T.state === 'working' ? 'working' : 'idle') : c ? c.state : 'idle', work = st === 'working', wait = T ? termNeeds(T) : c && UI.waitNew(c), hold = T && termHolds(T), fresh = T ? termDone(T) && !work : c && st === 'done' && !c.seen, walking = o.mode === 'walk';
-    const depth = 1, h = o.base * depth * o.s * (1 + o.lift * .06 + Math.sin(o.pop * Math.PI * 3) * o.pop * .14), w = h * 136 / 188, x = o.x + nearOff + (T && wait ? Math.sin(t * 41 + o.seed) * h * .025 : 0), feet = H * .28 + o.d * H * .67;      // they walk anywhere over ~80% of the screen (Cory, 10 Dec 2026): feet from 28% to 95% of the height, so head to toe covers ~80%
+    const depth = 1, h = o.base * depth * o.s * (1 + o.lift * .06 + Math.sin(o.pop * Math.PI * 3) * o.pop * .14), w = h * 136 / 188, x = o.x + nearOff + (T && wait ? Math.sin(t * 41 + o.seed) * h * .025 : 0), feet = feetY(o.d);      // feet on the scene's walking plane (feetY / GROUND)
     let bob = walking ? -Math.abs(Math.sin(o.ph * Math.PI / 2)) * h * .04 : Math.sin(t * 2.2 + o.seed) * h * .006; if (work) bob = -Math.abs(Math.sin(t * 8 + o.seed)) * h * .025; if (wait) bob = T ? -Math.abs(Math.sin(t * 9 + o.seed)) * h * .26 : -Math.abs(Math.sin(t * 4.5 + o.seed)) * h * .09;      // a Terminal that needs Cory jumps up and down like crazy bob -= Math.sin(o.hop * Math.PI) * h * .18;
     const alt = o.alt || 0, flying = alt > .5; if (flying) bob = Math.sin(t * 2.4 + o.seed) * h * .05;
     if (needs) bob += Math.sin(t * 70) * h * .006;
@@ -336,17 +429,18 @@
     if (o.pop > 0) { const R = (1 - o.pop) * h * 1.1; ctx.strokeStyle = hexA(r.aura || '#ff4fd8', o.pop); ctx.lineWidth = 4 * o.pop + 1; ctx.beginPath(); ctx.ellipse(x, feet - h * .45, R, R * .9, 0, 0, Math.PI * 2); ctx.stroke(); }
     ctx.restore();
     /* the shadow (smaller in the air) and the wet reflection */
-    const air = Math.max(.25, 1 - alt / (H * .35)) * (1 - Math.min(.5, (feet - (y0 + h + alt)) / h * -2)); ctx.fillStyle = '#00000070'; ctx.beginPath(); ctx.ellipse(x, feet - 1, w * .3 * air, h * .035 * air, 0, 0, Math.PI * 2); ctx.fill();
+    const air = Math.max(.25, 1 - alt / (H * .35)) * (1 - Math.min(.5, (feet - (y0 + h + alt)) / h * -2)); if (PAINTED) { const sc = (LOOKS[PAINTED] || DAY).sh, sr = w * .36 * air; ctx.save(); ctx.translate(x, feet - 1); ctx.scale(1, .16); const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, sr); sg.addColorStop(0, hexA(sc, .55)); sg.addColorStop(.55, hexA(sc, .3)); sg.addColorStop(1, hexA(sc, 0)); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, sr, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }      // a soft painted shadow
+    else { ctx.fillStyle = '#00000070'; ctx.beginPath(); ctx.ellipse(x, feet - 1, w * .3 * air, h * .035 * air, 0, 0, Math.PI * 2); ctx.fill(); }
     if (flying) { const moving = o.mode === 'fly', ax = r.aura || '#ff4fd8'; ctx.save(); ctx.globalCompositeOperation = 'lighter';      /* the aura streams out behind them while they fly */
       for (let k = 0; k < (moving ? 5 : 2); k++) { const len = (moving ? h * 1.4 : h * .4) * (1 - k * .15), yy = y0 + h * (.35 + k * .12), gr = ctx.createLinearGradient(x, 0, x - face * len, 0); gr.addColorStop(0, hexA(ax, .5 - k * .07)); gr.addColorStop(1, hexA(ax, 0)); ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(x - face * len / 2, yy, len / 2, h * .05, 0, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore(); }
-    if (im && im.complete && im.naturalWidth) { ctx.save(); ctx.translate(x, 0); ctx.scale(face, 1); if (flying && o.mode === 'fly') { ctx.translate(0, y0 + h * .5); ctx.rotate(.16); ctx.translate(0, -(y0 + h * .5)); } if (PO) { ctx.translate(PO.lx, -PO.jy); ctx.translate(0, feet); ctx.rotate(PO.lean); ctx.scale(1 / Math.sqrt(PO.sq), PO.sq); ctx.translate(0, -feet); } ctx.save(); ctx.globalAlpha = flying ? .05 : .14; ctx.translate(0, feet + 1); ctx.scale(1, -.4); const px = im === spA[PO && PO.f] && spA !== sp ? w * A.PAD / 136 : 0, py = px ? h * A.PAD / 188 : 0;      // armed frames carry PAD of extra room on each side
-      ctx.drawImage(im, -w / 2 - px, -h - py, w + 2 * px, h + 2 * py); ctx.restore(); ctx.drawImage(im, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.restore(); }
+    if (im && im.complete && im.naturalWidth) { ctx.save(); ctx.translate(x, 0); ctx.scale(face, 1); if (flying && o.mode === 'fly') { ctx.translate(0, y0 + h * .5); ctx.rotate(.16); ctx.translate(0, -(y0 + h * .5)); } if (PO) { ctx.translate(PO.lx, -PO.jy); ctx.translate(0, feet); ctx.rotate(PO.lean); ctx.scale(1 / Math.sqrt(PO.sq), PO.sq); ctx.translate(0, -feet); } const pic = lit(im), wet = !PAINTED || SHINY.has(PAINTED); if (PO && PO.al < 1) ctx.globalAlpha = Math.max(0, PO.al); ctx.save(); ctx.globalAlpha *= flying ? .05 : PAINTED ? .1 : .14; ctx.translate(0, feet + 1); ctx.scale(1, -.4); const px = im === spA[PO && PO.f] && spA !== sp ? w * A.PAD / 136 : 0, py = px ? h * A.PAD / 188 : 0;      // armed frames carry PAD of extra room on each side; the reflection only on wet streets and shiny floors
+      if (wet) ctx.drawImage(pic, -w / 2 - px, -h - py, w + 2 * px, h + 2 * py); ctx.restore(); ctx.drawImage(pic, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.restore(); }
     /* special move every 5 seconds (moves.js; Cory, 10 Dec 2026), each on their own clock so they take turns */
     const MV = window.TK_MOVES; if (o.say) { o.say.t += dt; if (o.say.t > 1.9) o.say = null; else if (o.say.t > 0 && !o.say.hopped) { o.say.hopped = true; if (o.hop <= 0) o.hop = 1; } }
     if (MV && !o.gone && o.s > .9) { TURN.seen.push(o);      // one hero at a time (Cory, 11 Dec 2026): TURN picks whose move it is; the rest answer with their catchphrase
       if (o.go) { o.go = false; if (!o.mv && !hot) { const m = MV.of(r); o.mv = { t: 0, name: m.name, kind: m.kind, col: m.col || r.aura || '#ffd23e', dur: MV.durOf ? MV.durOf(m.kind) : MV.DUR, armed: !!m.armed, fx: m.fx }; o.say = null; if (o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.6; } } }
-      if (o.mv) { o.mv.t += dt; const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) o.mv = null; else { const P2 = poseAt(o.mv.kind, p, h), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet]); if (p < .8) bubble(x, y0 - 6, o.mv.name, '#ffffff', '#3a2214', 12); } } }
+      if (o.mv) { o.mv.t += dt; const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) o.mv = null; else { const P2 = poseAt(o.mv.kind, p, h), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet]); if (p < .8) bubble(x + (o.mv.kind === 'teleport' ? face * P2.lx : 0), y0 - 6 - (o.mv.kind === 'teleport' ? P2.jy : 0), o.mv.name, '#ffffff', '#3a2214', 12); } } }
     /* what it is doing */
     const hx = x + w * .3, hy = y0 + h * .06;
     if (wait) T ? bubble(hx, hy, '❗ Needs you', '#ff3b4e', '#ffffff', 13) : bubble(hx, hy, '!', '#ffd23e', '#2a1a00', 15);
@@ -393,7 +487,7 @@
     /* prototypes floating over their chat's character */
     order.forEach(o => { if (!o.c || !o.c.fam || !o.rect) return; const i = F.findIndex(f => f.id === o.c.fam); if (i < 0 || (UI.famAway && UI.famAway(F[i]))) return; const w = Math.max(74, Math.min(118, o.base * .8)), h = w * 10 / 16; o.cx += (o.head[0] - o.cx) * Math.min(1, dt * 5); const ty = o.rect.y - h - 26 + Math.sin(t * .8 + o.seed) * 3; o.cy = o.cy ? o.cy + (ty - o.cy) * Math.min(1, dt * 5) : ty; const x = o.cx - w / 2, y = o.cy; drawCard(i, x, y, w, o.r.aura || '#ff4fd8', hover && (hover.fam === i || hover.slot === o), F[i].name, false); });
     /* a car going by on the road */
-    carNext -= dt; if (!car && carNext <= 0 && !SC()) { const dir = Math.random() < .5 ? 1 : -1; car = { dir, x: dir > 0 ? -260 : W + 260, v: 260 + Math.random() * 180, col: ['#1a1a2a', '#2a1520', '#e8e8f0', '#102030'][Math.floor(Math.random() * 4)] }; }
+    carNext -= dt; if (!car && carNext <= 0 && !SC() && !PAINTED) { const dir = Math.random() < .5 ? 1 : -1; car = { dir, x: dir > 0 ? -260 : W + 260, v: 260 + Math.random() * 180, col: ['#1a1a2a', '#2a1520', '#e8e8f0', '#102030'][Math.floor(Math.random() * 4)] }; }
     if (car) { car.x += car.v * car.dir * dt; const cy = yR + (H - yR) * .28, cw = 210, ch = Math.max(26, (H - yR) * .5); ctx.save(); const hl = car.dir > 0 ? car.x + cw / 2 : car.x - cw / 2, beam = ctx.createLinearGradient(hl, 0, hl + car.dir * 260, 0); beam.addColorStop(0, '#fff6d0aa'); beam.addColorStop(1, '#fff6d000'); ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(hl, cy + ch * .4); ctx.lineTo(hl + car.dir * 260, cy + ch * .1); ctx.lineTo(hl + car.dir * 260, cy + ch * 1.1); ctx.closePath(); ctx.fill();
       ctx.fillStyle = car.col; rr(ctx, car.x - cw / 2, cy + ch * .3, cw, ch * .7, 10); ctx.fill(); rr(ctx, car.x - cw * .3, cy, cw * .55, ch * .5, 10); ctx.fill(); ctx.fillStyle = '#9ad4ff55'; rr(ctx, car.x - cw * .26, cy + 4, cw * .47, ch * .3, 6); ctx.fill();
       ctx.fillStyle = '#fff6d0'; ctx.shadowColor = '#fff6d0'; ctx.shadowBlur = 14; ctx.fillRect(hl - car.dir * 8, cy + ch * .42, 8, 5); ctx.fillStyle = '#ff2a2a'; ctx.shadowColor = '#ff2a2a'; const tl = car.dir > 0 ? car.x - cw / 2 : car.x + cw / 2; ctx.fillRect(tl - (car.dir > 0 ? 0 : 6), cy + ch * .42, 6, 5); ctx.restore();
@@ -409,7 +503,7 @@
     if (!fx) { ctx.save(); ctx.strokeStyle = '#a9b8ff'; ctx.lineWidth = 1; rain.forEach(d => { d.y += d.v * dt * 1.1; d.x += dt * .05; if (d.y > 1) { d.y -= 1.05; d.x = Math.random(); if (Math.random() < .5) splash.push({ x: d.x * W, y: yS + Math.random() * (H - yS), a: 1 }); } if (d.x > 1) d.x -= 1; const x = d.x * W, y = d.y * H; ctx.globalAlpha = d.a; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - d.l * .18, y - d.l); ctx.stroke(); });
     ctx.strokeStyle = '#c9d4ff'; for (let k = splash.length - 1; k >= 0; k--) { const s = splash[k]; s.a -= dt * 3; if (s.a <= 0) { splash.splice(k, 1); continue; } ctx.globalAlpha = s.a * .5; ctx.beginPath(); ctx.ellipse(s.x, s.y, (1 - s.a) * 9 + 1, (1 - s.a) * 2.4 + .4, 0, 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); }
     /* a soft vignette */
-    { const vg = ctx.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .35, W / 2, H * .55, Math.max(W, H) * .8); vg.addColorStop(0, '#00000000'); vg.addColorStop(1, SC() && SC().light ? '#5a3a1a30' : SC() && SCENE !== 'shrine' ? '#00000038' : '#000000a0'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
+    { const vg = ctx.createRadialGradient(W / 2, H * .55, Math.min(W, H) * .35, W / 2, H * .55, Math.max(W, H) * .8); vg.addColorStop(0, '#00000000'); vg.addColorStop(1, PAINTED ? (NIGHTP.has(PAINTED) ? '#00000058' : '#5a3a1a26') : SC() && SC().light ? '#5a3a1a30' : SC() && SCENE !== 'shrine' ? '#00000038' : '#000000a0'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); }
     pickTick(); }
 
   /* ---------- pointing and clicking ---------- */
@@ -486,6 +580,7 @@
       <div class="tkt-row tkt-wait" id="tksum"><small>What it's doing</small>${esc(w.recap ? clip(w.recap, 170) : 'Reading the window')}</div>
       <div class="tkt-row tkt-ask" id="tkask" hidden><small>Needs from you</small><span></span></div>
       <div class="tkt-opts" id="tkopts"></div>
+      <div class="tkt-quick"><button type="button" id="tkneed" title="Ask Claude what it needs from you">❓ ${esc(NEED_Q)}</button></div>
       <form id="tkreply" autocomplete="off"><textarea id="tktext" rows="1" placeholder="Your answer…" aria-label="Your answer" spellcheck="true"></textarea><button type="button" class="tkt-mic" id="tkmic" aria-pressed="false" title="Say it">🎤</button><button type="submit" class="tkt-send" id="tksend">Send</button></form>
       <div class="tkt-msg${note && note.err ? ' tkt-err' : ''}" id="tkmsg2" aria-live="polite">${esc(note ? note.text : '')}</div>
       <details id="tksaid" hidden><summary>What Claude said last</summary><div class="tkt-said"></div></details>
@@ -499,6 +594,7 @@
       ask.hidden = !d.ask; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
       opts.innerHTML = (d.options || []).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('');
       if (d.said) { said.hidden = false; said.querySelector('.tkt-said').textContent = d.said; if (!d.ask) said.open = true; }
+      { const nq = tdlg.querySelector('#tkneed'); if (nq) nq.disabled = !d.canReply; }
       send.disabled = !d.canReply; send.title = d.canReply ? 'Sends your answer to Claude in that window; it carries on there' : (d.state === 'working' ? 'Claude is busy in that window right now' : 'Open the window to answer there');
       if (!d.canReply && d.state === 'working') say('Claude is working in this window right now. You can answer when it stops.');
       if (d.pending && n < 30) tPoll = setTimeout(() => loadBrief(id, n + 1), 2500); }).catch(() => {}); }
@@ -509,41 +605,77 @@
       if (d.error) { send.disabled = false; return say(d.error, true); }
       if (UI.sfx) UI.sfx('click'); say('Sent ✓ Claude is on it in its window.'); if (w) { w.state = 'working'; w.verdict = 'working'; w.ask = ''; } const o = slots['term|' + id]; if (o) { o.pop = 1; o.hop = 1; }
       setTimeout(() => { if (tFor === id) tdlg.hidden = true; }, 1100); setTimeout(pollTerms, 2500); }).catch(() => { send.disabled = false; say('Could not reach the helper.', true); }); }
-  /* 🎤 say it: the Cozeeclaw app's own speech (the one Record uses), else the browser's, else macOS Dictation (press 🌐 / fn twice) */
-  let mic = null; const NATIVE_MIC = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.meadow);
-  /* Cory (Jam b18f027a, 14 Dec 2026): clicking 🎤 to finish did nothing. Now the last words (the Mac sends them after the stop) still land in the box, and it says whether it heard you */
-  function stopMic(finish) { if (!mic) return; const m = mic; mic = null; try { m.stop(finish); } catch (e) {} const b = tdlg.querySelector('#tkmic'); if (b) b.setAttribute('aria-pressed', 'false'); if (finish) say('Finishing up…'); }
-  function heard(words) { if (String(words || '').trim()) { say('Got it ✓ Your words are in the box. Press Send (or Enter) to send them to Claude.'); const t = tdlg.querySelector('#tktext'); if (t) t.focus(); }
-    else say('I did not catch any words. Click 🎤 and try again, or press 🌐 (fn) twice to dictate.', true); }
-  function startMic() { const ta = tdlg.querySelector('#tktext'), b = tdlg.querySelector('#tkmic'), base = ta.value ? ta.value.replace(/\s*$/, ' ') : ''; let got = '';
-    const show = words => { got = words; ta.value = base + words; ta.dispatchEvent(new Event('input')); };
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (NATIVE_MIC) { const parts = {}, prev = window.meadowRec, s = { kind: 'native', late: false };
-      const restore = () => { if (window.meadowRec === me) window.meadowRec = prev; };
-      const end = () => { if (!s.late) return; s.late = false; clearTimeout(s.t); restore(); heard(got); };
-      const fail = t => { s.late = false; clearTimeout(s.t); if (mic === s) stopMic(); restore(); say(t, true); };
-      const me = m => { if (mic !== s && !s.late) return prev && prev(m);
-        if (m.type === 'speech') { parts[m.part] = m.segs; show(Object.keys(parts).sort((a, c) => a - c).flatMap(k => parts[k]).map(x => x[1]).filter(Boolean).join(' ')); }
-        else if (m.type === 'denied') fail('Cozeeclaw is not allowed to use the microphone or speech recognition yet (System Settings › Privacy & Security).');
-        else if (m.type === 'error') fail('The Mac could not turn that into words' + (m.msg ? ' (' + m.msg + ')' : '') + '. Try again, or press 🌐 (fn) twice to dictate.');
-        else if (m.type === 'done') end();
-        else if (m.type !== 'hello' && m.type !== 'started' && prev) prev(m); };
-      s.stop = finish => { try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'stop' }); } catch (e) {}
-        if (finish) { s.late = true; s.t = setTimeout(end, 3500); } else setTimeout(() => { if (mic !== s) restore(); }, 1500); };
-      window.meadowRec = me; mic = s;
-      try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'start' }); } catch (e) { mic = null; restore(); return; } }
-    else if (SR) { const r = new SR(), s = { kind: 'web', fin: false }; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
-      r.onresult = e => show([...e.results].map(x => x[0].transcript).join(' ')); r.onerror = e => { if (mic === s) stopMic(); if (e && e.error && e.error !== 'aborted') say('The browser could not listen (' + e.error + '). Press 🌐 (fn) twice to dictate.', true); };
-      r.onend = () => { const fin = s.fin || mic === s; if (mic === s) stopMic(); if (fin) heard(got); };
-      s.stop = finish => { s.fin = !!finish; r.stop(); }; mic = s; try { r.start(); } catch (e) { mic = null; return; } }
-    else { say('Press 🌐 (or fn) twice to dictate into the box.'); ta.focus(); return; }
-    b.setAttribute('aria-pressed', 'true'); say('Listening… click 🎤 again when you are done.'); }
+  /* 🎤 say it: the Cozeeclaw app's own speech (the one Record uses), else the browser's, else macOS Dictation (press 🌐 / fn twice).
+     makeMic() is shared by the Talk card and the chat panel (Cory's Jam 0c298700, 15 Dec 2026); only one listens at a time. */
+  const NATIVE_MIC = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.meadow); let micOn = null;
+  function makeMic(o) { let mic = null; const say = o.say;
+    /* Cory (Jam b18f027a, 14 Dec 2026): clicking 🎤 to finish did nothing. Now the last words (the Mac sends them after the stop) still land in the box, and it says whether it heard you */
+    function stop(finish) { if (!mic) return; const m = mic; mic = null; if (micOn === api) micOn = null; try { m.stop(finish); } catch (e) {} const b = o.btn(); if (b) b.setAttribute('aria-pressed', 'false'); if (finish) say('Finishing up…'); }
+    function heard(words) { if (String(words || '').trim() && o.done) return o.done(String(words).trim());      // 📝 notes.js: the words are sent at once
+      if (String(words || '').trim()) { say(o.gotIt || 'Got it ✓ Your words are in the box. Press Send (or Enter) to send them to Claude.'); const t = o.ta(); if (t) t.focus(); }
+      else say('I did not catch any words. Click 🎤 and try again, or press 🌐 (fn) twice to dictate.', true); }
+    function start() { const ta = o.ta(), b = o.btn(); if (!ta || !b) return; if (micOn && micOn !== api) micOn.stop(); const base = ta.value ? ta.value.replace(/\s*$/, ' ') : ''; let got = '';
+      const show = words => { got = words; ta.value = base + words; ta.dispatchEvent(new Event('input', { bubbles: true })); };
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (NATIVE_MIC) { const parts = {}, prev = window.meadowRec, s = { kind: 'native', late: false };
+        const restore = () => { if (window.meadowRec === me) window.meadowRec = prev; };
+        const end = () => { if (!s.late) return; s.late = false; clearTimeout(s.t); restore(); heard(got); };
+        const fail = t => { s.late = false; clearTimeout(s.t); if (mic === s) stop(); restore(); say(t, true); };
+        const me = m => { if (mic !== s && !s.late) return prev && prev(m);
+          if (m.type === 'speech') { parts[m.part] = m.segs; show(Object.keys(parts).sort((a, c) => a - c).flatMap(k => parts[k]).map(x => x[1]).filter(Boolean).join(' ')); }
+          else if (m.type === 'denied') fail('Cozeeclaw is not allowed to use the microphone or speech recognition yet (System Settings › Privacy & Security).');
+          else if (m.type === 'error') fail('The Mac could not turn that into words' + (m.msg ? ' (' + m.msg + ')' : '') + '. Try again, or press 🌐 (fn) twice to dictate.');
+          else if (m.type === 'done') end();
+          else if (m.type !== 'hello' && m.type !== 'started' && prev) prev(m); };
+        s.stop = finish => { try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'stop' }); } catch (e) {}
+          if (finish) { s.late = true; s.t = setTimeout(end, 3500); } else setTimeout(() => { if (mic !== s) restore(); }, 1500); };
+        window.meadowRec = me; mic = s;
+        try { window.webkit.messageHandlers.meadow.postMessage({ type: 'rec', cmd: 'start' }); } catch (e) { mic = null; restore(); return; } }
+      else if (SR) { const r = new SR(), s = { kind: 'web', fin: false }; r.continuous = true; r.interimResults = true; r.lang = 'en-US';
+        r.onresult = e => show([...e.results].map(x => x[0].transcript).join(' ')); r.onerror = e => { if (mic === s) stop(); if (e && e.error && e.error !== 'aborted') say('The browser could not listen (' + e.error + '). Press 🌐 (fn) twice to dictate.', true); };
+        r.onend = () => { const fin = s.fin || mic === s; if (mic === s) stop(); if (fin) heard(got); };
+        s.stop = finish => { s.fin = !!finish; r.stop(); }; mic = s; try { r.start(); } catch (e) { mic = null; return; } }
+      else { say('Press 🌐 (or fn) twice to dictate into the box.'); ta.focus(); return; }
+      micOn = api; b.setAttribute('aria-pressed', 'true'); say('Listening… click 🎤 again when you are done.'); }
+    const api = { start, stop, toggle: () => mic ? stop(true) : start(), get on() { return !!mic; } }; return api; }
+  window.TK_MIC = makeMic;      // 📝 Meeting notes (notes.js) records a change to the notes with the same mic
+  const talkMic = makeMic({ ta:() => tdlg.querySelector('#tktext'), btn: () => tdlg.querySelector('#tkmic'), say: (t, err) => say(t, err) });
+  const stopMic = finish => talkMic.stop(finish);
+  /* Cory's Jam 0c298700 (15 Dec 2026): the chat panel (Plain Claude chat and every other chat) gets the same 🎤 as the Talk card, and both get a
+     one-tap "What do you need from me?" because he asks it all the time. In the panel it sends like Enter would; on the Talk card it is a ready answer. */
+  const NEED_Q = 'What do you need from me?';
+  document.head.insertAdjacentHTML('beforeend', `<style>
+    .chat form .tk-cmicw { display:flex; flex:none; }
+    .chat form .tk-cmic, .chat form .tk-cmic:hover { all:unset; cursor:pointer; width:44px; height:44px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:19px; background:#ffffff; border:2px solid var(--line, #dfe6da); box-sizing:border-box; transition:transform .2s; }
+    .chat form .tk-cmic:hover { transform:scale(1.08); } .chat form .tk-cmic[aria-pressed=true] { background:#ff3b4e; border-color:#ff3b4e; animation:tkpulse 1s ease-in-out infinite; }
+    body.dusky .chat form .tk-cmic:not([aria-pressed=true]) { background:#ffffff14; border-color:#ffffff30; }
+    .tk-cbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 12px 0; } .tk-cbar[hidden] { display:none; }
+    .tk-cbar .tk-cq { all:unset; cursor:pointer; padding:6px 12px; border-radius:999px; font-size:13px; font-weight:700; background:#fff4c2; border:1px solid #e9c64a; color:#5a4300; } .tk-cbar .tk-cq:hover { background:#ffe98a; } .tk-cbar .tk-cq[hidden] { display:none; }
+    .tk-cbar .tk-cnote { font-size:12.5px; color:var(--soft, #5f6b63); } .tk-cbar .tk-cnote.tkt-err { color:#c2334a; } body.dusky .tk-cbar .tk-cnote { color:#c9d2cb; }
+    .tk-talk .tkt-quick { display:flex; margin-top:10px; } .tk-talk .tkt-quick button { all:unset; cursor:pointer; padding:7px 13px; border-radius:999px; font-size:13px; font-weight:800; background:#ffd98a; color:#3a2a00; } .tk-talk .tkt-quick button:hover { background:#ffe7ad; } .tk-talk .tkt-quick button[disabled] { opacity:.45; cursor:default; }
+  </style>`);
+  { const f = document.getElementById('chatf'), i = document.getElementById('chati'), chatEl = document.getElementById('chat'), msgsEl = document.getElementById('msgs');
+    if (f && i) { const send = f.querySelector(':scope > button');
+      const w = document.createElement('span'); w.className = 'tk-cmicw'; w.innerHTML = '<button type="button" class="tk-cmic" aria-pressed="false" title="Say it" aria-label="Say it">🎤</button>';      // wrapped: part 10 finds Send as the form's first direct <button>
+      f.insertBefore(w, send || null);
+      const bar = document.createElement('div'); bar.className = 'tk-cbar'; bar.innerHTML = `<button type="button" class="tk-cq" title="Ask Claude what it needs from you">❓ ${esc(NEED_Q)}</button><span class="tk-cnote" aria-live="polite"></span>`; f.parentNode.insertBefore(bar, f);
+      const note = bar.querySelector('.tk-cnote'), q = bar.querySelector('.tk-cq'); let noteT = null;
+      const sync = () => { q.hidden = !(msgsEl && msgsEl.querySelector('p.me')); bar.hidden = q.hidden && !note.textContent; };      // the question only makes sense once you have asked Claude something
+      const cSay = (t, err) => { clearTimeout(noteT); note.textContent = t || ''; note.classList.toggle('tkt-err', !!err); sync(); if (t && !chatMic.on && !/^Listening|^Finishing/.test(t)) noteT = setTimeout(() => { note.textContent = ''; sync(); }, err ? 9000 : 6000); };
+      const chatMic = makeMic({ ta: () => i, btn: () => w.firstChild, say: cSay, gotIt: 'Got it ✓ Your words are in the box. Press Enter to send.' });
+      w.firstChild.onclick = () => chatMic.toggle();
+      f.addEventListener('submit', () => chatMic.stop(), true);
+      q.onclick = () => { chatMic.stop(); const draft = i.value; i.value = NEED_Q; f.requestSubmit(); i.value = draft; i.dispatchEvent(new Event('input')); if (UI.sfx) UI.sfx('click'); };
+      if (msgsEl) new MutationObserver(sync).observe(msgsEl, { childList: true });
+      if (chatEl) new MutationObserver(() => { if (!chatEl.classList.contains('on')) chatMic.stop(); }).observe(chatEl, { attributes: true, attributeFilter: ['class'] });
+      sync(); } }
   tdlg.addEventListener('submit', e => { e.preventDefault(); const t = tdlg.querySelector('#tktext'); sendReply(t && t.value); });
   tdlg.addEventListener('input', e => { if (e.target.id === 'tktext') { e.target.style.height = 'auto'; e.target.style.height = Math.min(160, e.target.scrollHeight) + 'px'; } });
   tdlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { stopMic(); tdlg.hidden = true; } else if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'tktext' && !e.isComposing) { e.preventDefault(); sendReply(e.target.value); } });
   tdlg.addEventListener('click', e => { if (e.target === tdlg) { stopMic(); tdlg.hidden = true; return; } const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.close !== undefined) { stopMic(); tdlg.hidden = true; return; }
-    if (b.id === 'tkmic') return mic ? stopMic(true) : startMic();
+    if (b.id === 'tkmic') return talkMic.toggle();
+    if (b.id === 'tkneed') return b.disabled ? null : sendReply(NEED_Q);
     if (b.dataset.o) return sendReply(b.dataset.o);
     if (!b.dataset.t || !tFor) return; const id = tFor, a = b.dataset.t, w = TERMS.find(x => x.id === id); if (UI.sfx) UI.sfx('click');
     if (a === 'close' || a === 'show') { stopMic(); tdlg.hidden = true; }
@@ -578,18 +710,20 @@
   /* 🎬 Background (Cory, 10 Dec 2026): like "+ Add anime" — type an anime, pick one of its places (places.js), see it, use it */
   const bdlg = document.createElement('div'); bdlg.className = 'tk-dlg'; bdlg.hidden = true; document.body.append(bdlg);
   const PL = () => window.TK_PLACES || { byAnime: {}, generic: [] };
+  const animeOf = id => (window.TK_SCENES && window.TK_SCENES[id] && window.TK_SCENES[id].anime) || '';
   const placeName = id => id === 'tokyo' ? 'Rainy Tokyo street' : (window.TK_SCENES && window.TK_SCENES[id] ? window.TK_SCENES[id].name : id);
   let bPicks = [];
   function placesFor(v) { const sp = A.fromAnime(v), by = PL().byAnime; if (!sp) return []; const exact = by[sp.anime] || Object.keys(by).map(k => by[k]).find((l, i) => A.esc(Object.keys(by)[i]).toLowerCase() === String(v).toLowerCase()); return exact ? exact : PL().generic; }
   function preview(id) { const c = bdlg.querySelector('#tkbprev'); if (!c) return; const g = c.getContext('2d'), w = c.width, h = c.height, sc = window.TK_SCENES && window.TK_SCENES[id]; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
-    if (!sc) { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#04051a'); gr.addColorStop(1, '#5c2a68'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#ff4fd8'; g.font = '900 64px "Hiragino Sans", sans-serif'; g.textAlign = 'center'; g.fillText('東京 · rain', w / 2, h / 2 + 20); return; }
+    { const pn = paintOf(id), pi = pn && pimg(pn, () => { if (!bdlg.hidden) preview(id); }); if (pi) { coverPaint(g, pi, w, h); return; } }
+    if (!sc) { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#04051a'); gr.addColorStop(1, '#5c2a68'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#ff4fd8'; g.font = '900 64px "Hiragino Sans", sans-serif'; g.textAlign = 'center'; g.fillText('Tokyo · rain', w / 2, h / 2 + 20); return; }
     const deep = sc.light || sc.deep, k = { yS: Math.round(h * (deep ? .34 : .62)), yR: Math.round(h * (deep ? .94 : .885)), r: rng(31), frog() {} }; try { sc.far(g, w, h, k); k.r = rng(23); sc.near(g, w, h, k); } catch (e) {} }
   function renderB(msg) { const names = [...new Set(Object.keys(PL().byAnime).concat(A.ANIME_NAMES))].map(n => `<option value="${esc(n)}">`).join(''), cur = SCENE;
-    bdlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Background"><header><b>Background <i>· 背景</i></b><button type="button" class="x" data-close aria-label="Close">×</button></header>
+    bdlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Background"><header><b>Background</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkbform" autocomplete="off"><input type="text" id="tkbanime" list="tkbknown" placeholder="Type an anime, like Naruto" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkbknown">${names}</datalist><select id="tkbplace" aria-label="Which place" hidden></select><button type="submit" class="tk-go">Use</button></form>
       <canvas id="tkbprev" width="960" height="540" style="width:100%;aspect-ratio:16/9;border-radius:14px;margin-top:12px;border:1px solid #ffffff22;display:block"></canvas>
       <div class="tk-msg" aria-live="polite">${msg || 'Now: <b>' + esc(placeName(cur)) + '</b>'}</div>
-      <h4>Quick picks</h4><div class="tk-quick">${PL().generic.concat(['timechamber', 'leaf', 'island', 'sea', 'shrine', 'gym'].map(id => ({ id, name: placeName(id) }))).map(p => `<button type="button" class="tk-q" data-place="${esc(p.id)}" aria-pressed="${p.id === cur}">${esc(p.name)}</button>`).join('')}</div></div>`;
+      <h4>Quick picks</h4><div class="tk-quick">${(PL().quick || ['timechamber', 'leaf', 'island', 'sea', 'shrine', 'gym']).map(id => ({ id, name: placeName(id) + (animeOf(id) ? ' · ' + animeOf(id) : '') })).map(p => `<button type="button" class="tk-q" data-place="${esc(p.id)}" aria-pressed="${p.id === cur}">${esc(p.name)}</button>`).join('')}</div></div>`;
     preview(cur); }
   function updB() { const v = bdlg.querySelector('#tkbanime').value.trim(), sel = bdlg.querySelector('#tkbplace'); bPicks = v.length >= 2 ? placesFor(v) : []; sel.innerHTML = bPicks.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join(''); sel.hidden = !bPicks.length; if (bPicks.length) preview(bPicks[0].id); }
   const useScene = id => { SCENE = id; save('tokyo-scene2', SCENE); resize(); if (UI.sfx) UI.sfx('click'); bdlg.hidden = true; };
@@ -626,14 +760,15 @@
       + `<button type="button" data-m="plain">⌨<span>Plain Claude chat<small>New character · talk here, in ${esc(PLACE || 'your work folder')}</small></span></button>`; }
   /* ⌨ Plain Claude chat (Cory's Jam 5fc7085b, 14 Dec 2026): no Terminal window. A new character joins the street (someone not out yet, nobody twice),
      its chat opens here, and Claude runs in daily.json's folder with permissions skipped; he talks to it in the chat panel. */
-  function plainChat() { const out = new Set(roster.map(idOf)); Object.values(TSPEC).forEach(s => out.add(idOf(s)));
+  function plainChat(o) { o = o || {}; const out = new Set(roster.map(idOf)); Object.values(TSPEC).forEach(s => out.add(idOf(s)));
     const pick = pool().find(s => !out.has(idOf(s))); let key = null;
     if (pick) { const spec = clone(pick); delete spec.key; const base = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'char'; key = base; let n = 2; while (charOf(key)) key = base + '-' + n++;
       roster.push(Object.assign(spec, { key })); saveRoster(); }
     pendingChar = key; const r = key && charOf(key);
-    const c = UI.newChat({ title: (PLACE || 'Work') + ' chat', short: r ? r.name : (PLACE || 'Work'), home: 'daily' }); made[c.id] = 1; if (key) brought[c.id] = key;
+    const c = UI.newChat({ title: o.title || ((PLACE || 'Work') + ' chat'), short: r ? r.name : (o.short || PLACE || 'Work'), home: o.home || 'daily' }); made[c.id] = 1; if (key) brought[c.id] = key;
     UI.open({ kind: 'chat', id: c.id }); if (UI.sfx) UI.sfx('click');
-    setTimeout(() => { const o = slots[c.id] || slots['idle|' + key]; if (o) { o.pop = 1; o.hop = 1; } }, 80); }
+    setTimeout(() => { const o = slots[c.id] || slots['idle|' + key]; if (o) { o.pop = 1; o.hop = 1; } }, 80); return c; }
+  window.TK_PLAIN = plainChat;      // 📝 Meeting notes (notes.js) starts its chat the same way: TK_PLAIN({ title, short, home: 'meet' })
   let termTick = null, PLACE = '';      // PLACE = the work folder's name from daily.json (kept out of the code)
   const termLoad = fresh => fetch('/api/daily' + (fresh ? '?fresh=1' : '')).then(x => x.json()).then(d => { PLACE = d.place || ''; if (termPop.classList.contains('on')) termPop.innerHTML = termRows(d); }).catch(() => {});
   termB.onclick = e => { e.stopPropagation(); clearInterval(termTick); if (!termPop.classList.toggle('on')) return; const r = termB.getBoundingClientRect(); termPop.style.left = r.left + 'px'; termPop.innerHTML = '<b>Terminal</b><small style="padding:0 9px 8px;display:block;color:#a99bd6">Loading…</small>';
@@ -653,6 +788,14 @@
      Type plain words; the windows whose title, ⌨ menu item, summary or chat match come up, newest first when you say "just" or "last".
      Click one (or Enter for the top one) to open its Talk card; its character hops on the street so you can spot it. Shortcut: / */
   const findB = document.createElement('button'); findB.className = 'tk-add'; findB.type = 'button'; findB.textContent = '🔍 Find'; findB.title = 'Find a Terminal window by what it is about ( / )'; dock.insertBefore(findB, chkB.nextSibling);
+  /* 🔴 Jam (Cory's Jam a95be5b0, 15 Dec 2026): "a button that will go into this window and click on this button, which is Jam… then I choose a window to jam."
+     Brings the Chrome window with the Jam extension to the front and presses Jam's toolbar button (jamclick.py); picking what to record stays with him. */
+  const jamB = document.createElement('button'); jamB.className = 'tk-add'; jamB.type = 'button'; jamB.textContent = '🔴 Jam'; jamB.title = 'Open Jam in Chrome, then pick the window to record'; dock.insertBefore(jamB, findB.nextSibling);
+  jamB.onclick = () => { if (jamB.disabled) return; jamB.disabled = true; jamB.textContent = '🔴 Opening Jam…';
+    fetch('/api/jam', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json()).then(d => {
+      jamB.textContent = d.ok ? '🔴 Pick a window in Jam' : '🔴 ' + (d.error || 'Could not open Jam'); jamB.title = d.ok ? (d.window || '') : (d.error || ''); })
+      .catch(() => { jamB.textContent = '🔴 Could not open Jam'; })
+      .finally(() => setTimeout(() => { jamB.disabled = false; jamB.textContent = '🔴 Jam'; jamB.title = 'Open Jam in Chrome, then pick the window to record'; }, 6000)); };
   const fdlg = document.createElement('div'); fdlg.className = 'tk-dlg'; fdlg.hidden = true; document.body.append(fdlg); let fSeq = 0, fTimer = null, fRes = [], fOn = 0;
   const markUp = (s, keys) => { let h = esc(s || ''); (keys || []).forEach(k => { if (k.length > 1) h = h.replace(new RegExp('\\b(' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\\w\'-]*)', 'gi'), '<mark>$1</mark>'); }); return h; };
   function findRows(d) { const box = fdlg.querySelector('.tkt-res'); if (!box) return; fRes = d.results || []; fOn = 0;
@@ -661,7 +804,7 @@
       : `<small style="color:#a99bd6;padding:6px 4px">${TERMS.length ? 'No window matches that. Try fewer or other words.' : 'No Terminal windows are open.'}</small>`; }
   function runFind() { const q = (fdlg.querySelector('#tkfq') || {}).value || '', n = ++fSeq;
     fetch('/api/termsearch?q=' + encodeURIComponent(q)).then(x => x.json()).then(d => { if (n === fSeq && !fdlg.hidden) findRows(d); }).catch(() => {}); }
-  function openFind() { fdlg.innerHTML = `<div class="tk-card tk-small tk-find" role="dialog" aria-label="Find a window"><header><b>Find a window <i>· 探す</i></b><button type="button" class="x" data-close aria-label="Close">×</button></header>
+  function openFind() { fdlg.innerHTML = `<div class="tk-card tk-small tk-find" role="dialog" aria-label="Find a window"><header><b>Find a window</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkfform" autocomplete="off"><input type="text" id="tkfq" placeholder="Like: the QA automation failure I just ran" maxlength="200" spellcheck="false" aria-label="What the window is about"></form>
       <div class="tkt-res" aria-live="polite"></div></div>`;
     fdlg.hidden = false; runFind(); setTimeout(() => { const n = fdlg.querySelector('#tkfq'); if (n) n.focus(); }, 30); }
@@ -676,11 +819,11 @@
   const dlg = document.createElement('div'); dlg.className = 'tk-dlg'; dlg.hidden = true; document.body.append(dlg);
   const known = new Set(), dl = A.ANIME_NAMES.filter(n => !known.has(n) && known.add(n)).map(n => `<option value="${esc(n)}">`).join('');
   function renderDlg(msg) { const castHtml = roster.map(r => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}</small>${isUsagi(r) ? '<i title="Always on the street">🌙</i>' : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`).join('');
-    dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Add an anime"><header><b>Add an anime <i>· 東京</i></b><button type="button" class="x" data-close aria-label="Close">×</button></header>
+    dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Add an anime"><header><b>Add an anime</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkform" autocomplete="off"><input type="text" id="tkanime" list="tkknown" placeholder="Type an anime, like Bleach" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkknown">${dl}</datalist><select id="tkwho" aria-label="Which character" hidden></select><button type="submit" class="tk-go">Add</button></form>
       <div class="tk-pv" id="tkprev"></div>
       <div class="tk-msg" id="tkmsg" aria-live="polite">${msg || ''}</div>
-      <h4>On the street</h4><div class="tk-cast">${castHtml}</div>
+      <h4>Your cast <small>· out only when they have a chat</small></h4><div class="tk-cast">${castHtml}</div>
       <footer><button type="button" class="tk-reset" data-reset>Reset to the first six</button></footer></div>`; }
   /* pick who from the anime (Cory, 10 Dec 2026): typing an anime fills the dropdown with its characters (cast.js), each in their fighting or sport outfit, with a preview */
   let picks = [];

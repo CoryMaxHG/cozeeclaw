@@ -8,14 +8,18 @@ Everything specific to one team (page URL, channel, bot phrases, approver) lives
 stays on this Mac (data/ is gitignored). Without that file the alarm is off. Keys:
   url, channel_id, channel_name, open_phrase, approver
 The sign-off page needs a browser login, so this asks a headless Claude (Haiku, Slack tools only) to read the thread:
-every 10 minutes from 6:00 to 18:00, and not again that day once someone has signed. Nothing opens on screen.
+every 2 minutes from 8:00 to 14:00 (10 minutes otherwise, 6:00-18:00), and not again that day once someone has signed. Nothing opens on screen.
 """
 import datetime, json, os, re, shutil, subprocess, threading, time
 
-EVERY = 600                 # seconds between looks while the window may be open
+EVERY = 600                 # seconds between looks outside the release hours
+FAST, FAST_HOURS = 120, (8, 14)   # release windows open ~9:45-10:30: look every 2 min then (15 Dec: a 10-min search look missed one for 40 min)
 HOURS = (6, 18)             # local hours to look in
-TOOLS = ['mcp__claude_ai_Slack__slack_search_public_and_private', 'mcp__claude_ai_Slack__slack_read_thread']
-PROMPT = """In Slack channel #{channel_name} (ID {channel_id}), find the newest bot message containing '{open_phrase}': call slack_search_public_and_private with keywords ["\\"{open_phrase}\\""], include_bots true, sort "timestamp", limit 1, include_context false. Then read its thread with slack_read_thread (channel_id {channel_id}, that message_ts, response_format "concise").
+# Read the channel itself, never Slack search: search indexes new messages late (15 Dec 2026 the 10:25 window message
+# was not in search results at 10:34, 10:44 or 10:54, so Goku never came). Channel history is live.
+TOOLS = ['mcp__claude_ai_Slack__slack_read_channel', 'mcp__claude_ai_Slack__slack_read_thread']
+PROMPT = """Read Slack channel #{channel_name} with slack_read_channel (channel_id {channel_id}, oldest "{oldest}", limit 100, response_format "detailed"). Do NOT use search. Find the newest message whose text contains '{open_phrase}' (posted by a bot). If there is none, reply exactly {{"title": null, "ts": null, "cory": null}} and stop.
+Otherwise read its thread with slack_read_thread (channel_id {channel_id}, message_ts = that message's "Message TS", response_format "concise").
 Reply with ONLY one line of JSON and nothing else:
 {{"title": "<the message text before the first colon, e.g. Release Thursday, Dec 10>", "ts": "<message ts>", "cory": "approved" | "blocked" | null}}
 "cory" is "approved" if a thread reply says "{approver} approved the release", "blocked" if one says "{approver} blocked", else null."""
@@ -51,7 +55,9 @@ def check():
     if not _config() or not _lock.acquire(blocking=False):
         return
     try:
-        prompt = PROMPT.format(**{k: _cfg.get(k, '') for k in ('channel_name', 'channel_id', 'open_phrase', 'approver')})
+        midnight = datetime.datetime.combine(datetime.date.today(), datetime.time())      # only today's messages
+        prompt = PROMPT.format(oldest=str(int(midnight.timestamp())),
+                               **{k: _cfg.get(k, '') for k in ('channel_name', 'channel_id', 'open_phrase', 'approver')})
         claude = shutil.which('claude') or '/opt/homebrew/bin/claude'
         p = subprocess.run([claude, '-p', '--model', 'haiku', '--allowedTools', *TOOLS, '--', prompt], cwd=_run_dir,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
@@ -81,7 +87,7 @@ def _loop():
         done_today = _state.get('day') == day and _state.get('signed')
         if HOURS[0] <= hour < HOURS[1] and not done_today:
             check()
-        time.sleep(EVERY)
+        time.sleep(FAST if FAST_HOURS[0] <= hour < FAST_HOURS[1] and not done_today else EVERY)
 
 
 def check_soon(*delays):

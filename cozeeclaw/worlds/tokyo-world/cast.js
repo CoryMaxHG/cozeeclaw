@@ -16,28 +16,35 @@ window.ANIME_CAST = (function () {
     ],
     'Naruto': [
       C('Naruto', 'spiky', '#ffd23a', '#2d5f9e', 'jumpsuit', '#f08a2c', '#2b2624', ['headband', 'whiskers'], 'smile', '#ff9a3a'),
-      C('Sasuke', 'messy', '#1e2030', '#2a2a3a', 'robe', '#ece8f2', '#5a3a8a', ['sword'], 'pout', '#8a5aff'),
+      C('Sasuke', 'messy', '#1e2030', '#2a2a3a', 'robe', '#ece8f2', '#5a3a8a', ['sword'], 'pout', '#8a5aff', { belt: '#5a3a8a' }),
       C('Sakura', 'long', '#ffa8c8', '#3aa86a', 'hero', '#d83a4a', '#2a2a3a', ['headband'], 'determined', '#ff7ab0'),
-      C('Kakashi', 'spikyBig', '#e8ecf0', '#2a2a3a', 'jacket', '#4a6a3a', '#2a3040', ['headband'], 'pout', '#7ac8ff'),
-      C('Itachi', 'ponytail', '#1e1e26', '#d0202a', 'robe', '#1e1e2a', '#c8282e', ['headband'], 'pout', '#d0202a'),
-      C('Gaara', 'short', '#c8382a', '#5ad0a0', 'robe', '#8a3a2a', '#d8c09a', [], 'pout', '#d8a85a'),
+      C('Kakashi', 'spikyBig', '#e8ecf0', '#2a2a3a', 'flak', '#4a6a3a', '#2a3050', ['headband', 'mask'], 'pout', '#7ac8ff'),
+      C('Itachi', 'ponytail', '#1e1e26', '#d0202a', 'cloak', '#1e1e2a', '#c8282e', ['headband'], 'pout', '#d0202a'),
+      C('Gaara', 'short', '#c8382a', '#5ad0a0', 'robe', '#8a3a2a', '#d8c09a', ['gourd', 'lovemark'], 'pout', '#d8a85a'),
       C('Rock Lee', 'short', '#1e1e26', '#2a2a3a', 'hero', '#3a8a3a', '#ff8a2a', ['headband'], 'grin', '#5aff7a'),
+      C('Hinata', 'long', '#2a2a5a', '#e6e0f2', 'jacket', '#e0d8ee', '#2a3060', ['neckband'], 'smile', '#b8a8ff', { girl: true }),      // Byakugan eyes, lavender jacket, headband round her neck
     ],
     'Dragon Ball': [
       C('Goku', 'spikyBig', '#1d1b26', '#2a2a3a', 'gi', '#ff8f2a', '#2f56c8', ['emblem'], 'grin', '#ffd84a', { emblem: '悟', fly: true }),
-      C('Vegeta', 'spikyBig', '#1e1e26', '#2a2a3a', 'hero', '#2a4ad8', '#f6f6f6', [], 'determined', '#5a8aff', { fly: true }),
+      C('Vegeta', 'spikyBig', '#1e1e26', '#2a2a3a', 'saiyan', '#2a4ad8', '#f6f6f6', [], 'determined', '#5a8aff', { fly: true }),
       C('Gohan', 'spiky', '#1e1e26', '#2a2a3a', 'gi', '#5a3a8a', '#d02a30', [], 'determined', '#ffd84a', { fly: true }),
-      C('Piccolo', 'bald', '#7ac85a', '#2a2a3a', 'robe', '#5a3a8a', '#f6f6f6', ['cape'], 'pout', '#9aff7a', { skin: '#8ad06a', fly: true }),
+      C('Piccolo', 'bald', '#7ac85a', '#2a2a3a', 'robe', '#5a3a8a', '#f6f6f6', ['cape', 'turban'], 'pout', '#9aff7a', { skin: '#8ad06a', fly: true, belt: '#3a6ad8' }),
       C('Trunks', 'messy', '#b09ad8', '#3a6ad8', 'jacket', '#3a4a8a', '#2a2a3a', ['sword'], 'determined', '#ffd84a', { fly: true }),
-      C('Krillin', 'bald', '#ffdcc0', '#2a2a3a', 'gi', '#ff8f2a', '#2f56c8', ['emblem'], 'grin', '#ffd84a', { emblem: '亀', fly: true }),
+      C('Krillin', 'bald', '#ffdcc0', '#2a2a3a', 'gi', '#ff8f2a', '#2f56c8', ['emblem', 'dots'], 'grin', '#ffd84a', { emblem: '亀', fly: true }),
     ],
-    'One Piece': [
+    'One Piece': [      // the Straw Hat crew, then Ace and Boa Hancock (Cory, 15 Dec 2026)
       C('Luffy', 'short', '#1d1b26', '#2a2a3a', 'vest', '#e8333d', '#3a6fd0', ['strawhat', 'scar'], 'grin', '#ff5a6a', { skin: '#ffd2b0' }),
-      C('Zoro', 'short', '#5ac86a', '#2a2a3a', 'robe', '#2a8a4a', '#f6f6f6', ['sword', 'earrings'], 'determined', '#5aff8a'),
-      C('Nami', 'long', '#ff8a2a', '#8a5a2a', 'hero', '#3a7ad8', '#f6f6f6', [], 'smile', '#ffb04a'),
-      C('Sanji', 'short', '#ffd23a', '#3a6ad8', 'shirt', '#1e1e2a', '#1e1e2a', ['tie'], 'pout', '#ff8a3a'),
-      C('Ace', 'messy', '#1e1e26', '#2a2a3a', 'vest', '#1e1e26', '#2a2a3a', ['freckles'], 'grin', '#ff6a1a'),
-      C('Usopp', 'messy', '#1e1e26', '#2a2a3a', 'jacket', '#c8a04a', '#5a3a2a', [], 'grin', '#ffd23e', { skin: '#d8a07a' }),
+      C('Zoro', 'short', '#5ac86a', '#2a2a3a', 'robe', '#2a8a4a', '#f6f6f6', ['sword', 'earrings'], 'determined', '#5aff8a', { belt: '#c8282e' }),
+      C('Nami', 'long', '#ff8a2a', '#8a5a2a', 'skirt', '#f6f6f6', '#ff8a2a', [], 'smile', '#ffb04a', { stripe: '#3a7ad8' }),
+      C('Usopp', 'messy', '#1e1e26', '#2a2a3a', 'overalls', '#8a6a3a', '#5a3a2a', ['longnose', 'goggles'], 'grin', '#ffd23e', { skin: '#d8a07a' }),
+      C('Sanji', 'short', '#ffd23a', '#3a6ad8', 'shirt', '#1e1e2a', '#1e1e2a', ['tie', 'curlybrow'], 'pout', '#ff8a3a'),
+      C('Chopper', 'short', '#8a5a32', '#2a2a3a', 'bare', '#c89a6a', '#d0506a', ['antlers', 'chopperhat', 'bluenose'], 'grin', '#ff8ab0', { skin: '#d8ac7c', belt: 'none' }),
+      C('Robin', 'long', '#1e1e2a', '#3a5aa8', 'coat', '#5a3a7a', '#1e1e2a', ['shades'], 'smile', '#b07aff', { girl: true }),
+      C('Franky', 'pompadour', '#3aa8f0', '#2a2a3a', 'hawaiian', '#e8333d', '#2a54d8', ['shades', 'chain'], 'grin', '#5ad0ff', { print: '#8ad83a' }),
+      C('Brook', 'afro', '#1e1e26', '#1e1e26', 'coat', '#1e1e26', '#3a3a48', ['skull', 'tophat'], 'grin', '#cfe0ff', { skin: '#f4f0e4' }),
+      C('Jinbe', 'ponytail', '#1e1e26', '#2a2a3a', 'robe', '#f0c040', '#ff8a2a', ['tusks'], 'determined', '#5ab0ff', { skin: '#6a9ad8', belt: '#c8282e' }),
+      C('Ace', 'messy', '#1e1e26', '#2a2a3a', 'bare', '#1e1e26', '#1e1e26', ['freckles', 'cowboy', 'necklace'], 'grin', '#ff6a1a', { belt: '#8a5a2a', buckle: 'A', shoe: '#2a2a32' }),      // shirtless: orange cowboy hat, red bead necklace, black shorts, "A" belt
+      C('Hancock', 'long', '#1e1e26', '#3a5aa8', 'robe', '#d0283a', '#f0c24e', ['earrings', 'cape'], 'smile', '#ff5aa8', { girl: true, belt: '#f0c24e' }),
     ],
     'Jujutsu Kaisen': [
       C('Itadori', 'undercut', '#ff9dbb', '#9a5a32', 'uniform', '#262840', '#e04050', ['marks'], 'smile', '#5a8aff'),
@@ -49,14 +56,14 @@ window.ANIME_CAST = (function () {
     ],
     'Demon Slayer': [
       C('Tanjiro', 'messy', '#5a1e1e', '#c0403a', 'haori', '#26a06a', '#1e1e26', ['earrings', 'sword'], 'smile', '#5ac0ff'),
-      C('Nezuko', 'long', '#2a1a2a', '#ff8ab0', 'haori', '#ff8ab0', '#2a2a3a', [], 'smile', '#ff8ab0'),
+      C('Nezuko', 'long', '#2a1a2a', '#ff8ab0', 'haori', '#ff8ab0', '#2a2a3a', ['bamboo'], 'smile', '#ff8ab0'),
       C('Zenitsu', 'messy', '#ffd23a', '#8a5a2a', 'haori', '#ffd23a', '#1e1e26', ['sword'], 'pout', '#ffe85a'),
       C('Inosuke', 'messy', '#2a3a6a', '#3a8a6a', 'boxer', '#5a4a6a', '#e8d8b0', ['sword'], 'grin', '#7ad0ff'),
       C('Rengoku', 'spikyBig', '#ffc83a', '#ff6a1a', 'haori', '#f6f2e2', '#ff6a1a', ['sword'], 'grin', '#ff6a1a'),
       C('Giyu', 'ponytail', '#1e1e2a', '#3a5aa8', 'haori', '#a83a3a', '#2a3a6a', ['sword'], 'pout', '#5aa8ff'),
     ],
     'My Hero Academia': [
-      C('Deku', 'messy', '#26704a', '#30a058', 'hero', '#3a8a6a', '#1e1e26', ['freckles'], 'determined', '#7affa8', { fly: true }),
+      C('Deku', 'messy', '#26704a', '#30a058', 'hero', '#3a8a6a', '#1e1e26', ['freckles'], 'determined', '#7affa8', { fly: true, shoe: '#d83a3a' }),
       C('Bakugo', 'spikyBig', '#f6e8a8', '#d0303a', 'hero', '#2a2a36', '#ff8a2a', [], 'determined', '#ff8a2a', { fly: true }),
       C('Todoroki', 'short', '#f0f0f6', '#5a7ad8', 'hero', '#2a4a8a', '#f6f6f6', ['scar'], 'pout', '#7ad0ff'),
       C('Uraraka', 'short', '#7a4a2a', '#7a4a2a', 'hero', '#f6c8d8', '#2a2a36', [], 'smile', '#ff8ab0', { fly: true }),
@@ -73,8 +80,8 @@ window.ANIME_CAST = (function () {
       C('Ichigo', 'spiky', '#ff922e', '#8a4a22', 'robe', '#1e1e28', '#f2f2f2', ['sword'], 'determined', '#4a7aff'),
       C('Rukia', 'short', '#1e1e26', '#5a4aa8', 'robe', '#1e1e28', '#f2f2f2', ['sword'], 'pout', '#cfe0ff'),
       C('Renji', 'ponytail', '#d8282e', '#8a4a22', 'robe', '#1e1e28', '#f2f2f2', ['sword', 'marks'], 'grin', '#ff4a3a'),
-      C('Byakuya', 'long', '#1e1e26', '#5a5a7a', 'coat', '#f6f6f6', '#1e1e28', ['sword'], 'pout', '#ff8ab0'),
-      C('Kenpachi', 'spikyBig', '#1e1e26', '#2a2a3a', 'coat', '#f6f6f6', '#1e1e28', ['sword', 'scar'], 'grin', '#ffd23e'),
+      C('Byakuya', 'long', '#1e1e26', '#5a5a7a', 'haori', '#f6f6f6', '#1e1e28', ['sword'], 'pout', '#ff8ab0', { plain: true }),      // captain's white haori over the black shihakusho
+      C('Kenpachi', 'spikyBig', '#1e1e26', '#2a2a3a', 'haori', '#f6f6f6', '#1e1e28', ['sword', 'scar'], 'grin', '#ffd23e', { plain: true }),
     ],
     'Attack on Titan': [
       C('Eren', 'long', '#4a2e20', '#30c8a2', 'jacket', '#a8784a', '#ece6d6', ['sword'], 'determined', '#ff7a4a', { skin: '#ffd2b0' }),
@@ -108,7 +115,7 @@ window.ANIME_CAST = (function () {
       C('Yuno', 'messy', '#1e1e26', '#f0c24e', 'robe', '#f6f6f6', '#3a8a4a', [], 'pout', '#7affa8', { fly: true }),
     ],
     'Fairy Tail': [
-      C('Natsu', 'spiky', '#ff8aa8', '#3a2a22', 'vest', '#1e1e26', '#f6f6f6', [], 'grin', '#ff6a2a'),
+      C('Natsu', 'spiky', '#ff8aa8', '#3a2a22', 'vest', '#1e1e26', '#f6f6f6', ['scarf'], 'grin', '#ff6a2a'),
       C('Gray', 'messy', '#1e2030', '#2a2a3a', 'boxer', '#2a2a36', '#f6f6f6', [], 'pout', '#7ad0ff'),
       C('Erza', 'long', '#d8282e', '#8a5a2a', 'hero', '#c8ccd8', '#3a5aa8', ['sword'], 'determined', '#ff5a5a'),
     ],
@@ -145,7 +152,7 @@ window.ANIME_CAST = (function () {
     'Pokémon': [
       C('Ash', 'spiky', '#1e1e2a', '#5a3a2a', 'trainer', '#2f5fc8', '#3a5aa8', ['trainercap', 'pikachu'], 'grin', '#ffd23e'),
       C('Misty', 'ponytail', '#ff8a2a', '#3a8ad8', 'shirt', '#ffd23a', '#d83a3a', [], 'grin', '#5ad0ff'),
-      C('Brock', 'spiky', '#5a3a2a', '#2a2a3a', 'vest', '#ff8a2a', '#3a6a3a', [], 'smile', '#ffd23e', { skin: '#d8a07a' }),
+      C('Brock', 'spiky', '#5a3a2a', '#2a2a3a', 'flak', '#3a7a3a', '#ff8a2a', [], 'smile', '#ffd23e', { skin: '#d8a07a', pants: '#8a6a4a' }),      // green vest over an orange shirt, brown trousers
     ],
   };
   Object.keys(cast).forEach(a => cast[a].forEach(s => { s.anime = a; }));

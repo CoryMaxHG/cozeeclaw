@@ -13,7 +13,7 @@ window.TK_SB = (function () {
   const IMG = {};
   const img = (spec, f) => { const k = f; if (!IMG[k]) { IMG[k] = new Image(); IMG[k].src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(A.svg(spec, 240, f)); } return IMG[k]; };
   const gokuSpec = () => S.spec || (S.spec = JSON.parse(JSON.stringify((A.STARTERS || []).find(s => s.name === 'Goku') || {})));
-  const isGoku = o => o && !o.term && o.r && o.r.name === 'Goku' && o.r.anime === 'Dragon Ball';
+  const isGoku = o => o && o.r && o.r.name === 'Goku' && o.r.anime === 'Dragon Ball';      // a Terminal to-do Goku counts too, so the alarm never adds a second Goku (15 Dec)
   const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
   const alarm = () => forced || S.preview > 0 || !!(S.data && S.data.open && !S.data.signed);
 
