@@ -14,6 +14,7 @@ sign, Cory's Jam b053e1f0, 14 Dec 2026) or 'close' (the task is finished). check
 Nothing here leaves this Mac. Closing a window never deletes the chat: `claude --resume <id>` still opens it.
 """
 import glob, json, os, re, subprocess, threading, time
+import drafts       # did Cory already send the Slack draft a window waits on? (Cory's Jam 5c3062bc, 17 Dec 2026)
 
 HOME = os.path.expanduser('~')
 CLAUDE = os.path.join(HOME, '.claude')
@@ -367,10 +368,29 @@ def _verdict(w):
     if _ASKS.search(tail):
         if _no_ask(w):
             return 'waiting'                        # the words looked like an ask, but the AI summary says it needs nothing from him
+        if _draft_sent(w, tail):
+            return 'close'                          # all it wanted was for him to send its Slack draft, and he has (drafts.py)
         return 'attention'                          # it asks him something, or gives him something to do
     if _GOING.search(tail):
         return 'waiting'                            # paused on work still under way (a run, a wait): never closed
     return 'close'
+
+
+def _draft_ask(w, tail):
+    """The Slack drafts this window waits on Cory to send, when that is what it asks (Cory's Jam 5c3062bc, 17 Dec 2026), else []."""
+    b = _briefs.get(w.get('sid') or '')
+    ask = b.get('ask', '') if b and b.get('by') == 'ai' and b.get('mt') == w.get('last') else ''
+    if not drafts.is_draft_ask(ask or tail[-400:]):
+        return []
+    return drafts.drafts_in(_session_file(w['sid']))
+
+
+def _draft_sent(w, tail):
+    """True once Slack shows he sent the draft(s) Claude is waiting on; w['draft'] says what is known, for the card."""
+    ds = _draft_ask(w, tail)
+    st = drafts.status(ds) if ds else None
+    w['draft'] = st
+    return bool(st and st['sent'] is True)
 
 
 def _save_runs():
@@ -484,6 +504,7 @@ def start(data_dir):
     STATE_FILE = os.path.join(data_dir, 'terminals.json')
     RUNS_FILE = os.path.join(data_dir, 'menu-runs.json')
     _load()
+    drafts.start(data_dir)
     try:
         _runs.update(json.load(open(RUNS_FILE)))
     except Exception:
@@ -649,7 +670,7 @@ def _ai_brief(w, text):
               'the decision to make, or the thing to run, sign in to, or check. Empty string if it needs nothing from him.\n'
               'options: up to 3 very short replies Cory could send as they are (at most 6 words each), only when the ask is a yes/no '
               'or a pick between named choices; otherwise [].\n\n'
-              f'Window title: {w.get("title", "")}\nLast recap: {_clip(w.get("recap"), 400)}\nCory last said: {_last_mine(w.get("sid"))}\n'
+              f'Window title: {w.get("title", "")}\nLast recap: {_clip(w.get("recap"), 400)}\nCory last said: {_clip(w.get("mine"), 600) if w.get("mine") else _last_mine(w.get("sid"))}\n'
               f'Claude last said:\n"""\n{(text or "")[-3500:]}\n"""')
     env = {k: v for k, v in os.environ.items() if not (k.startswith('CLAUDE_CODE') or k == 'CLAUDECODE')}
     try:
@@ -699,6 +720,33 @@ def _want_brief(w):
     _bev.set()
 
 
+_cbriefs, _cbusy = {}, set()      # Cozeeclaw chats (Talk card for every character, Cory's Jam efa0103a, 16 Dec 2026): key -> brief
+
+
+def chat_brief(body):
+    """The same one-line 'what it's doing' + 'needs from you' as a Terminal window's Talk card, for a chat inside Cozeeclaw.
+    The page sends the chat's last reply; the summary is made once per reply in the background, a quick guess until then."""
+    key, said = str(body.get('id') or '')[:80], str(body.get('said') or '')[-6000:]
+    sig = f"{key}|{len(said)}|{hash(said)}"
+    w = {'title': str(body.get('title') or '')[:200], 'recap': str(body.get('recap') or '')[:600], 'mine': str(body.get('mine') or '')[:2000]}
+    b = _cbriefs.get(sig)
+    if not b and said and sig not in _cbusy:
+        _cbusy.add(sig)
+        def run():
+            try:
+                r = _ai_brief(w, said)
+                if r:
+                    if len(_cbriefs) > 300:
+                        _cbriefs.clear()
+                    _cbriefs[sig] = r
+            finally:
+                _cbusy.discard(sig)
+        threading.Thread(target=run, daemon=True).start()
+    out = dict(b) if b else _guess(w, said)
+    out['pending'] = not b and bool(said)
+    return 200, out
+
+
 def brief(wid):
     wid = str(wid)
     with _lock:
@@ -713,7 +761,11 @@ def brief(wid):
             _want_brief(w)
     out = dict(b) if fresh else _guess(w, text)
     v = _verdict(w) if fresh and w.get('verdict') == 'attention' else w.get('verdict')      # a summary that just landed can turn an ask into a wait
-    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=v,
+    ds = _draft_ask(w, (text or '').strip()[-700:]) if w.get('sid') and w.get('state') != 'working' else []
+    dr = drafts.look_soon(ds) if ds else None          # opening the card looks in Slack again (drafts.py)
+    if dr and dr['sent'] is True:
+        v, out['ask'], out['options'] = 'close', '', []
+    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=v, draft=dr,
                said=(text or '')[-6000:], mine=mine, pending=not fresh and bool(w.get('sid') and text), canReply=bool(w.get('sid')) and w.get('state') != 'working')
     out.pop('mt', None)
     return 200, out

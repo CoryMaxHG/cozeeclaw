@@ -157,8 +157,8 @@
   function showPane(on) { if (!on && sayMic) sayMic.stop(); N.open = on; pane.hidden = !on; btn.setAttribute('aria-pressed', String(on)); clearInterval(poll);
     if (on) { load(N.date || '', true); poll = setInterval(() => { if (!pane.hidden) load(N.date, false); }, 2500); } }
   function openNotes() { let c = meetChat();
-    if (!c) c = window.TK_PLAIN ? window.TK_PLAIN({ title: 'Meeting notes', short: 'Notes', home: 'meet' }) : (() => { const n = UI.newChat({ title: 'Meeting notes', short: 'Notes', home: 'meet' }); UI.open({ kind: 'chat', id: n.id }); return n; })();
-    else UI.open({ kind: 'chat', id: c.id });
+    if (!c) c = window.TK_PLAIN ? window.TK_PLAIN({ title: 'Meeting notes', short: 'Notes', home: 'meet' }) : (() => { const n = UI.newChat({ title: 'Meeting notes', short: 'Notes', home: 'meet' }); UI.open({ kind: 'chat', id: n.id, panel: true }); return n; })();
+    else UI.open({ kind: 'chat', id: c.id, panel: true });      // panel: card.js leaves Meeting notes in its panel
     N.th = c && c.id; showPane(true); }
   btn.onclick = e => { e.stopPropagation(); if (N.open && B.classList.contains('chat-on')) { showPane(false); UI.chat(false); } else openNotes(); };
 

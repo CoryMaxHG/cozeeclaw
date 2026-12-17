@@ -12,7 +12,11 @@
   const esc = A.esc;
 
   /* ---------- the cast ---------- */
-  let roster = load('tokyo-roster', null); if (!Array.isArray(roster) || !roster.length) roster = A.STARTERS.map(clone);
+  /* Cory's own default six (Jam db04399e, 16 Dec 2026: "I don't like that you pick it for me"): saved as "Name|Anime" in tokyo-six; Reset and an empty cast use them, else STARTERS */
+  let SIX = load('tokyo-six', null); if (!Array.isArray(SIX)) SIX = null;
+  function firstSix() { const l = (SIX || []).map(v => specOf(v)).filter(s => s && !s.img); if (!l.length) return A.STARTERS.map(clone);
+    const used = new Set(); return l.map(s => { const base = s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'char'; let key = base, n = 2; while (used.has(key)) key = base + '-' + n++; used.add(key); return Object.assign(s, { key }); }); }
+  let roster = load('tokyo-roster', null); if (!Array.isArray(roster) || !roster.length) roster = firstSix();
   roster = roster.map(r => { if (r && r.name === 'Ash' && r.anime === 'Pokémon' && r.outfit !== 'trainer') { const k = ((window.ANIME_CAST || {})['Pokémon'] || []).find(x => x.name === 'Ash'); if (k) return Object.assign(JSON.parse(JSON.stringify(k)), { anime: 'Pokémon', key: r.key }); } return r; });      // 11 Dec 2026: Ash's real outfit, cap and Pikachu (Cory)
   roster = roster.map(r => { if (r && r.outfit === 'hero' && ((r.name === 'Sakuragi' && r.anime === 'Slam Dunk') || (r.name === 'Usagi' && r.anime === 'Sailor Moon'))) { const k = A.fromAnime(r.anime); if (k && k.name === r.name) return Object.assign(k, { key: r.key }); } return r; });      // 11 Dec 2026: Sakuragi's red #10 kit, Usagi's sailor-fighter suit
   roster = roster.map(r => { if (!r || r.img) return r; const k = ((window.ANIME_CAST || {})[r.anime] || []).find(x => x.name === r.name); return k ? Object.assign(JSON.parse(JSON.stringify(k)), { anime: r.anime, key: r.key }) : r; });      // 15 Dec 2026 (Cory, Jam 4f7a7518): a saved character always wears its current cast look, so fixed outfits reach characters already on the street
@@ -35,13 +39,18 @@
      The helper watches the windows (terminals.py); a Mac notification says when Claude finishes in one, and the
      character shows ✓ done. Click it to show the window, resume its Claude, or close the character and the window. ---------- */
   let TERMS = []; const TCH = load('tokyo-termchar', {}), TSPEC = {}, UNIQ = [...new Set(A.ANIME_NAMES)];
+  /* Cory's Jam 701b48e4 (17 Dec 2026): "if I get rid of one it actually gets rid of that person". × in Your cast puts "Name|Anime" here (tokyo-gone):
+     a Terminal window or a Plain chat never picks them again until he adds them back with Add anime */
+  const BAN = new Set(load('tokyo-gone', [])), saveBan = () => save('tokyo-gone', [...BAN]);
   /* each window's verdict comes from the helper (Cory's Jam, 13 Dec 2026): 'working', 'attention' (Claude asked him something or waits for him) or 'close' (the task is finished) */
   const termDone = w => !!(w && (w.verdict ? w.verdict === 'close' : (w.finished || w.looksDone || w.markedDone)));
   const termNeeds = w => !!(w && (w.verdict === 'attention' || w.state === 'waiting'));
   /* 'waiting': Claude stopped, but on a run or another session, not on him (Cory's Jam b053e1f0, 14 Dec 2026) = a loading sign, never "Needs you" */
   const termHolds = w => !!(w && w.verdict === 'waiting' && w.state !== 'working' && !termNeeds(w));
   const SPIN = '◐◓◑◒';
-  const termSub = w => w.state === 'working' ? 'Working…' : termHolds(w) ? 'Waiting…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
+  /* Cory's Jam 5c3062bc (17 Dec 2026): it only wanted him to send its Slack draft, and Slack shows he did (drafts.py) */
+  const termSent = w => !!(w && w.draft && w.draft.sent === true && termDone(w));
+  const termSub = w => termSent(w) ? '✓ You sent the draft · can close' : w.state === 'working' ? 'Working…' : termHolds(w) ? 'Waiting…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
   /* no duplicates (Cory, 11 Dec 2026): a Terminal's character is always someone not already on the street. Main characters of every anime come first, then the rest of each cast. */
   const idOf = s => s.name + '|' + s.anime;
   let POOL = null;
@@ -63,6 +72,8 @@
     if (!r) return null;      // everyone is busy: no copy, the chat waits for a new anime
     MAP[c.id] = r.key; saveMap(); return r; }
   let asked = 0, askMore = null;
+  const castName = s => !!s && (roster.some(x => x.name === s) || (A.STARTERS || []).some(x => x.name === s) || Object.values(window.ANIME_CAST || {}).some(l => Array.isArray(l) && l.some(x => x && x.name === s)));
+  const chatName = (c, r) => { const s = c.short || c.title || ''; return s !== r.name && castName(s) ? r.name : s; };      /* a chat started on one character but handed to another (Jam 44822a2a: Sailor Moon wore an Itadori tag) */
   const nameTag = r => r ? `<div class="nm">${A.icon(r)}<span><strong>${esc(r.name)}</strong> · ${esc(r.anime)}</span></div>` : '';
 
   /* each character drawn once as a picture (and again only if it is edited) */
@@ -125,7 +136,11 @@
     .tk-ex input { accent-color:#ff4fd8; margin:0; }
     .tk-card footer { display:flex; justify-content:space-between; align-items:center; margin-top:16px; gap:10px; }
     .tk-go { all:unset; cursor:pointer; background:linear-gradient(90deg, #ff4fd8, #8a5aff); color:#fff; font-weight:800; font-size:14px; padding:11px 20px; border-radius:999px; box-shadow:0 0 22px -6px #ff4fd8; } .tk-go:hover { filter:brightness(1.1); }
-    .tk-reset { all:unset; cursor:pointer; font-size:12px; color:#9d8fd0; text-decoration:underline; } .tk-msg { font-size:12px; color:#ff9ab8; }
+    .tk-reset { all:unset; cursor:pointer; font-size:12px; color:#9d8fd0; text-decoration:underline; }
+    .tk-six { all:unset; cursor:pointer; font-size:12px; font-weight:700; color:#ffd98a; padding:6px 12px; border-radius:999px; border:1px solid #ffd98a55; background:#ffd98a12; } .tk-six:hover { background:#ffd98a26; color:#fff; }
+    .tk-slot { display:inline-flex; align-items:center; padding:4px 14px; min-height:26px; border-radius:999px; border:1px dashed #ffffff30; color:#ffffff40; font-size:12px; }
+    .tk-sub { margin:2px 0 12px; font-size:12.5px; color:#cbbff0; } .tk-fill { margin-top:12px; font-size:12px; color:#9d8fd0; }
+    .tk-card footer .tk-go[data-sixsave] { padding:8px 16px; font-size:13px; } .tk-msg { font-size:12px; color:#ff9ab8; }
     .tk-menu { position:fixed; z-index:20; display:none; background:#17112ef5; color:#f4f0ff; backdrop-filter:blur(14px); border:1px solid #ff4fd844; border-radius:16px; padding:10px; box-shadow:0 20px 40px -18px #000; font-family:var(--body, system-ui); min-width:210px; }
     .tk-menu.on { display:block; } .tk-menu .nm { display:flex; align-items:center; gap:8px; margin:-2px 0 8px; padding:5px 8px; border-radius:10px; background:#ffffff14; font-size:13px; color:#d8ceff; } .tk-menu .nm strong { color:#ffd98a; font-size:14px; } .tk-menu .nm svg { flex:none; width:30px; height:30px; } .tk-menu b { display:block; font-size:15px; padding:2px 6px 8px; }
     .tk-menu .opt { all:unset; cursor:pointer; display:block; width:100%; box-sizing:border-box; padding:8px; border-radius:9px; font-size:14px; font-weight:600; } .tk-menu .opt:hover { background:#ff4fd822; } .tk-menu .opt.del { color:#ff7a8a; } .tk-menu .opt[disabled] { opacity:.45; cursor:default; }
@@ -194,7 +209,7 @@
     shrine: [[.07, .43], [.93, .43], [.93, 1], [.07, 1]],
     temple: [[.08, .32], [.92, .32], [.95, 1], [.05, 1]],
     'tokyo-night': [[.35, .48], [.78, .48], [.95, .7], [1, 1], [0, 1], [0, .8], [.2, .62]],
-    toman: [[.34, .38], [.68, .38], [.74, .7], [.8, 1], [.2, 1], [.28, .65]],
+    toman: [[.18, .42], [.84, .42], [1, .56], [1, 1], [0, 1], [0, .56]],      // the whole plaza, bike rows included (Cory, Jam b9ebbabb, 17 Dec 2026)
     valley: [[.05, .5], [.95, .5], [1, 1], [0, 1]],
     village: [[.12, .45], [.92, .45], [.88, .75], [1, .85], [1, 1], [0, 1], [0, .85], [.12, .75]],
     wall: [[.2, .55], [.85, .55], [.95, .7], [1, 1], [0, 1], [.02, .65]] };
@@ -211,13 +226,21 @@
   function lane(d, pad) { let l = bL, r = bR; const sp = GR && span(feetY(d)); if (sp) { l = Math.max(l, sp[0] + pad); r = Math.min(r, sp[1] - pad); } if (r - l < 10) { const m = sp ? (sp[0] + sp[1]) / 2 : (l + r) / 2; l = m - 5; r = m + 5; } return [l, r]; }
   /* a character lit like the painting around it: the scene's colour grade, light from above, shade toward the feet and a rim of light
      on every top edge (the silhouette minus itself nudged down). Cached per sprite frame per painting. */
-  function lit(im) { if (!PAINTED) return im; const L = LIT.get(im); if (L && L.k === PAINTED) return L.c;
-    const lk = LOOKS[PAINTED] || DAY, w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  /* Jam 355414f5 (Cory, 17 Dec 2026): after the app sat open for hours, most characters vanished and only their name tags and auras were left.
+     The cached lit canvases had been wiped (WebKit drops the pixels of idle offscreen canvases) and the cache kept handing back the blank ones.
+     Now the canvases live in plain memory (willReadFrequently), and every couple of seconds each cached frame has one known solid pixel checked;
+     a blank or lost one throws the whole cache away so every character is lit again on the next frame. */
+  const LIT_CHECK = 2000;
+  function litProbe(g, w, h) { try { const d = g.getImageData(0, 0, w, h).data; for (let y = Math.floor(h * .3); y < h * .9; y += 3) for (let x = Math.floor(w * .3); x < w * .7; x += 3) if (d[(y * w + x) * 4 + 3] > 200) return [x, y]; } catch (e) {} return null; }
+  function litOk(L) { if (L.g.isContextLost && L.g.isContextLost()) return false; const now = performance.now(); if (!L.p || now - L.ck < LIT_CHECK) return true; L.ck = now;
+    try { return L.g.getImageData(L.p[0], L.p[1], 1, 1).data[3] > 0; } catch (e) { return true; } }
+  function lit(im) { if (!PAINTED) return im; const L = LIT.get(im); if (L && L.k === PAINTED) { if (litOk(L)) return L.c; LIT = new WeakMap(); }
+    const lk = LOOKS[PAINTED] || DAY, w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
     g.drawImage(im, 0, 0); g.globalCompositeOperation = lk.mode; g.globalAlpha = lk.ta; g.fillStyle = lk.tint; g.fillRect(0, 0, w, h); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(im, 0, 0);
     g.globalCompositeOperation = 'source-atop'; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, hexA(lk.rim, .18)); gr.addColorStop(.42, hexA(lk.rim, 0)); gr.addColorStop(.72, hexA(lk.amb, 0)); gr.addColorStop(1, hexA(lk.amb, .34)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    const m = document.createElement('canvas'); m.width = w; m.height = h; const q = m.getContext('2d'), d = Math.max(2, Math.round(w * .014));
+    const m = document.createElement('canvas'); m.width = w; m.height = h; const q = m.getContext('2d', { willReadFrequently: true }), d = Math.max(2, Math.round(w * .014));
     q.drawImage(im, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = lk.rim; q.fillRect(0, 0, w, h); q.globalCompositeOperation = 'destination-out'; q.drawImage(im, 0, d); q.drawImage(im, d * .7, d * .7); q.drawImage(im, -d * .7, d * .7);
-    g.globalAlpha = lk.ra; g.drawImage(m, 0, 0); g.globalAlpha = 1; LIT.set(im, { k: PAINTED, c }); return c; }
+    g.globalAlpha = lk.ra; g.drawImage(m, 0, 0); g.globalAlpha = 1; LIT.set(im, { k: PAINTED, c, g, p: litProbe(g, w, h), ck: performance.now() }); return c; }
   function buildScene(kind) { const sc = SC(), w = W + (kind === 'far' ? FARX : NEARX) * 2, [c, g] = mk(w, H), r = rng(kind === 'far' ? 11 : 31);
     if (kind === 'near') { signs = []; shopLights = []; frogR = null; }
     sc[kind](g, w, H, { yS, yR, r, frog: (x, y, fw, fh) => { frogR = { x, y, w: fw, h: fh }; } }); return c; }
@@ -334,7 +357,7 @@
   function plan() { const chats = live(), byChar = {}; let waiting = 0; chats.forEach(c => { const r = assign(c); if (!r) { waiting++; return; } (byChar[r.key] = byChar[r.key] || []).push(c); });
     if (waiting > asked && askMore) { const n = waiting; setTimeout(() => askMore(n), 0); } if (askMore || waiting < asked) asked = waiting;
     const list = []; roster.forEach(r => { const cs = byChar[r.key] || []; if (cs.length) cs.forEach(c => list.push({ key: c.id, r, c })); else if (isUsagi(r)) list.push({ key: 'idle|' + r.key, r, c: null }); });      // only characters with something to do are out (Cory, Jam c5c9d151): a chat or a Terminal window; the rest of the cast waits off-street (Usagi always stays)
-    const onStreet = new Set(roster.map(idOf)); TERMS.forEach(w => list.push({ key: 'term|' + w.id, r: termChar(w, onStreet), c: null, term: w }));
+    const onStreet = new Set(roster.map(idOf).concat([...BAN])); TERMS.forEach(w => list.push({ key: 'term|' + w.id, r: termChar(w, onStreet), c: null, term: w }));
     const chatOn = B.classList.contains('chat-on'), panel = document.querySelector('aside.chat, .chat'), pr = chatOn && panel ? panel.getBoundingClientRect().right : 0; bL = Math.max(50, pr + 50); bR = Math.max(bL + 200, W - 50);
     const base = Math.max(100, Math.min(170, H * .185));
     list.forEach((it, k) => { let o = slots[it.key];
@@ -347,6 +370,7 @@
   function think(o, dt) { const c = o.c, st = c ? c.state : 'idle', hot = hover && hover.slot === o, stay = hot || !!o.mv || st === 'working' || (o.term && (o.term.state === 'working' || termNeeds(o.term))) || (c && UI.waitNew(c)) || menuFor === c && menu.classList.contains('on');
     const flier = A.canFly(o.r), top = Math.max(60, (o.feet || yS) - H * .22);
     if (o.alt == null) { o.alt = 0; o.talt = 0; }
+    if (o.ar && (o.mode === 'fly' || o.mode === 'hover' || o.alt > .5)) { o.talt = 0; o.mode = 'hover'; o.timer = 99; }      // in the ring everyone stands on the ground
     if (o.mode === 'fly' || o.mode === 'hover' || o.alt > .5) {      /* flying: cruise to a spot over the street, hover a while, then fly on or come down */
       if (stay && !hot) o.talt = 0;      // a working chat, or one that needs you, lands
       if (o.mode === 'fly') { const dx = o.tx - o.x; if (Math.abs(dx) < 3) { o.mode = 'hover'; o.timer = 1.8 + Math.random() * 3; } else if (!hot) { o.dir = dx > 0 ? 1 : -1; o.x += o.dir * Math.min(Math.abs(dx), (o.fsp || 120) * dt); } }
@@ -355,6 +379,7 @@
       o.alt += (o.talt - o.alt) * Math.min(1, dt * (o.talt > o.alt ? 1.6 : 2.2)); o.alt = Math.min(o.alt, top + 40);
       if (o.talt === 0 && o.alt < .5) { o.alt = 0; o.mode = 'idle'; o.timer = 1 + Math.random() * 3; }
       o.blink -= dt; if (o.blink < -.13) o.blink = 2.5 + Math.random() * 4; return; }
+    if (o.ar) { arenaWalk(o, dt, hot); return; }
     if (flier && o.mode === 'idle' && o.timer <= dt && !stay && Math.random() < .35) { o.tx = bL + Math.random() * (bR - bL); o.talt = 50 + Math.random() * Math.max(40, top - 50); o.mode = 'fly'; o.fsp = 110 + Math.random() * 80; return; }
     if (o.x < bL - 5 || o.x > bR + 5) { if (o.mode !== 'walk') { o.tx = Math.max(bL + 20, Math.min(bR - 20, o.x)); o.mode = 'walk'; } }
     else if (stay && o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.5; }
@@ -382,15 +407,18 @@
   const clip = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n - 1) + '…' : s;
 
   const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3), arc = x => Math.sin(Math.max(0, Math.min(1, x)) * Math.PI);
-  function poseAt(kind, p, h) { const P = (f, lean, sq, lx, jy) => ({ f, lean: lean || 0, sq: sq || 1, lx: lx || 0, jy: jy || 0, al: 1 });
+  function poseAt(kind, p, h, mv) { const P = (f, lean, sq, lx, jy) => ({ f, lean: lean || 0, sq: sq || 1, lx: lx || 0, jy: jy || 0, al: 1 });
     switch (kind) {
-      case 'teleport': { const T = window.TK_MOVES.TP, X = T.dx * h, Y = T.dy * h;      // Goku's Instant Transmission (Cory, 15 Dec 2026): fingers up, flicker out, pop in ahead and up, Kamehameha
+      case 'teleport': { const T = window.TK_MOVES.TP, X = mv && mv.D != null ? mv.D * mv.f1 : T.dx * h, Y = T.dy * h;      // Goku's Instant Transmission (Cory, 15 Dec 2026): fingers up, flicker out, pop in on the OTHER side of the screen (16 Dec: mv.D, facing back mv.f1), Kamehameha up at 45°
         if (p < T.out) return P('raise', -.04, 1);
         if (p < T.gone) { const q = (p - T.out) / (T.gone - T.out); return Object.assign(P('raise', 0, 1 + q * .8), { al: (1 - q) * (Math.floor(p * 90) % 2 ? .4 : 1) }); }
         if (p < T.back) { const q = (p - T.gone) / (T.back - T.gone); return Object.assign(P('charge', 0, 1.8 - q * .8, X, Y), { al: q * (Math.floor(p * 90) % 2 ? .5 : 1) }); }
-        const q = (p - T.back) / (1 - T.back); return q < .35 ? P('charge', -.1 * ez(q / .2), .93, X - 6, Y) : P('thrust', .12, 1, X + 14 * ez((q - .35) / .15), Y); }
+        const q = (p - T.back) / (1 - T.back); return q < .35 ? P('charge', -.1 * ez(q / .2), .93, X - 6, Y) : P('thrust', -.2, 1, X + 8 * ez((q - .35) / .15), Y); }      // both hands out, leaning back to aim the beam up
       case 'beam': return p < .35 ? P('charge', -.1 * ez(p / .2), .93, -6) : P('thrust', .12, 1, 14 * ez((p - .35) / .15));
       case 'orb': return p < .3 ? P('charge', -.06, .95) : P('punch', .14, 1, 40 * ez((p - .3) / .25));
+      case 'gatling': { if (p < .14) return P('charge', -.14 * ez(p / .14), .93, -10);      // Luffy's Gum-Gum Gatling (Cory, 16 Dec 2026): coil back, then a blur of punches with the body shaking
+        if (p > .88) { const q = ez((p - .88) / .12); return P('punch', .16 * (1 - q), 1, 12 * (1 - q)); }
+        const k = Math.floor(p * 56); return P(k % 2 ? 'punch' : 'thrust', .16 + (k % 2) * .05, 1 + (k % 3 - 1) * .015, 12 + (k % 3) * 4, (k % 2) * 1.5); }
       case 'punch': return P('punch', .14 * arc(p), 1, 10 * arc(p));
       case 'jab': return P(Math.floor(p * 10) % 2 ? 'punch' : 'stand', .1, 1, Math.floor(p * 10) % 2 ? 12 : 0);
       case 'slash': return p < .25 ? P('raise', -.08, 1.02) : P('swing', .2, .97, 46 * ez((p - .25) / .2));
@@ -407,7 +435,7 @@
       case 'shadow': return P('flex', 0, 1.03, 0, 10 * arc(p));
       default: return p < .25 ? P('charge', 0, .9 + .1 * (1 - p / .25)) : P('flex', 0, 1.06 - .06 * ez((p - .25) / .5), 0, 12 * arc((p - .25) / .4));
     } }
-  function drawChar(o, dt) { if (window.TK_SB && window.TK_SB.draw(o, dt)) return;      // the QA sign-off alarm has Goku (signoff.js)
+  function drawChar(o, dt) { if (window.TK_SB && window.TK_SB.draw(o, dt)) { o.sb = 1; return; } o.sb = 0;      // the QA sign-off alarm has Goku (signoff.js)
     const c = o.c, needs = c && UI.waitNew(c), r = needs ? A.powerOf(o.r) : o.r, sp = sprite(r), hot = hover && hover.slot === o; think(o, dt);
     const sGoal = o.gone ? 0 : 1; o.s += (sGoal - o.s) * Math.min(1, dt * 6); o.lift += ((hot ? 1 : 0) - o.lift) * Math.min(1, dt * 10); if (o.pop) o.pop = Math.max(0, o.pop - dt * .9);
     const T = o.term, st = T ? (T.state === 'working' ? 'working' : 'idle') : c ? c.state : 'idle', work = st === 'working', wait = T ? termNeeds(T) : c && UI.waitNew(c), hold = T && termHolds(T), fresh = T ? termDone(T) && !work : c && st === 'done' && !c.seen, walking = o.mode === 'walk';
@@ -418,7 +446,7 @@
     const y0 = feet - h + bob - o.lift * 4 - alt; o.feet = feet;
     o.rect = { x: x - w * .38, y: y0 + h * .02, w: w * .76, h: h * .96 }; o.head = [x, y0 + h * .32];
     if (h < 2) return;
-    const frame = flying ? (o.blink < 0 ? 'blink' : 'stand') : walking ? ['a', 'stand', 'b', 'stand'][Math.floor(o.ph) % 4] : o.blink < 0 ? 'blink' : 'stand', face = walking ? o.dir : (hot || wait) ? 1 : o.dir, PO = o.mv && window.TK_MOVES ? poseAt(o.mv.kind, o.mv.t / (o.mv.dur || window.TK_MOVES.DUR), h) : null, spA = PO && o.mv.armed && !r.img ? sprite(Object.assign({}, r, { armed: true, key: r.key + '#armed' })) : sp, im = (PO && spA[PO.f] && spA[PO.f].complete && spA[PO.f].naturalWidth ? spA[PO.f] : sp[frame]);
+    const frame = flying ? (o.blink < 0 ? 'blink' : 'stand') : walking ? ['a', 'stand', 'b', 'stand'][Math.floor(o.ph) % 4] : o.blink < 0 ? 'blink' : 'stand', face = o.mv && o.mv.f1 ? (o.mv.t / o.mv.dur < window.TK_MOVES.TP.gone ? o.mv.f0 : o.mv.f1) : walking ? o.dir : (hot || wait) && !o.ar ? 1 : o.dir, PO = o.mv && window.TK_MOVES ? poseAt(o.mv.kind, o.mv.t / (o.mv.dur || window.TK_MOVES.DUR), h, o.mv) : null, spA = PO && o.mv.armed && !r.img ? sprite(Object.assign({}, r, { armed: true, key: r.key + '#armed' })) : sp, im = (PO && spA[PO.f] && spA[PO.f].complete && spA[PO.f].naturalWidth ? spA[PO.f] : sp[frame]);
     /* aura: a soft glow; roaring while working, a burst when it has just finished */
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const ak = work ? .55 + Math.sin(t * 9 + o.seed) * .15 : fresh ? .38 : wait ? .3 : hot ? .3 : .08; const ag = ctx.createRadialGradient(x, feet - h * .45, h * .05, x, feet - h * .45, h * .7); ag.addColorStop(0, hexA(r.aura || '#ff4fd8', ak)); ag.addColorStop(1, hexA(r.aura || '#ff4fd8', 0)); ctx.fillStyle = ag; ctx.fillRect(x - h, feet - h * 1.25, h * 2, h * 1.35);
     if (work) for (let k = 0; k < 7; k++) { const ph = (t * .9 + k / 7 + o.seed) % 1, px = x + Math.sin(k * 2.3 + o.seed + t * 2) * w * .45, py = feet - ph * h * 1.05; ctx.fillStyle = hexA(r.aura || '#ff4fd8', (1 - ph) * .8); ctx.beginPath(); ctx.ellipse(px, py, 1.6, 5, 0, 0, Math.PI * 2); ctx.fill(); }
@@ -439,8 +467,12 @@
     /* special move every 5 seconds (moves.js; Cory, 10 Dec 2026), each on their own clock so they take turns */
     const MV = window.TK_MOVES; if (o.say) { o.say.t += dt; if (o.say.t > 1.9) o.say = null; else if (o.say.t > 0 && !o.say.hopped) { o.say.hopped = true; if (o.hop <= 0) o.hop = 1; } }
     if (MV && !o.gone && o.s > .9) { TURN.seen.push(o);      // one hero at a time (Cory, 11 Dec 2026): TURN picks whose move it is; the rest answer with their catchphrase
-      if (o.go) { o.go = false; if (!o.mv && !hot) { const m = MV.of(r); o.mv = { t: 0, name: m.name, kind: m.kind, col: m.col || r.aura || '#ffd23e', dur: MV.durOf ? MV.durOf(m.kind) : MV.DUR, armed: !!m.armed, fx: m.fx }; o.say = null; if (o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.6; } } }
-      if (o.mv) { o.mv.t += dt; const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) o.mv = null; else { const P2 = poseAt(o.mv.kind, p, h), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet]); if (p < .8) bubble(x + (o.mv.kind === 'teleport' ? face * P2.lx : 0), y0 - 6 - (o.mv.kind === 'teleport' ? P2.jy : 0), o.mv.name, '#ffffff', '#3a2214', 12); } } }
+      if (o.go) { o.go = false; if (!o.mv && (!hot || o.ar)) { const m = o.goMove || MV.of(r); o.goMove = null; o.mv = { t: 0, name: m.name, kind: m.kind, col: m.col || r.aura || '#ffd23e', dur: MV.durOf ? MV.durOf(m.kind) : MV.DUR, armed: !!m.armed, fx: m.fx, rps: m.rps || null }; o.say = null; if (o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.6; }
+          if (m.kind === 'teleport' && !o.alt) { const span = bR - bL, mid = (bL + bR) / 2, [gl, gr] = lane(o.d, o.base * .16); let tg = bL + bR - o.x; if (Math.abs(tg - o.x) < span * .35) tg = o.x < mid ? bR - span * .12 : bL + span * .12; const opp = o.ar && o.ar.opp; if (opp) tg = opp.x + (opp.x >= o.x ? 1 : -1) * o.base * .9; tg = Math.max(gl, Math.min(gr, tg));      // in the ring he pops up right behind the other fighter      // Instant Transmission to the other side of the screen (Cory, 16 Dec 2026)
+            o.mv.D = tg - o.x; o.mv.f0 = face; o.mv.f1 = o.mv.D > 0 ? -1 : 1; } } }
+      if (o.mv) { o.mv.t += dt * (o.ar && o.ar.role === 'fight' ? AR_SLOW : 1); const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) { if (o.mv.D != null) { o.x += o.mv.D; o.tx = o.x; o.dir = o.mv.f1; o.mode = 'idle'; o.timer = Math.max(o.timer || 0, 2); } o.mv = null; } else { const P2 = poseAt(o.mv.kind, p, h, o.mv), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet, o.mv.D != null ? x + o.mv.D : null]); if (p < .8) bubble(x + (o.mv.kind === 'teleport' ? face * P2.lx : 0), y0 - 6 - (o.mv.kind === 'teleport' ? P2.jy : 0), o.mv.name, '#ffffff', '#3a2214', 12); } } }
+    if (o.ar && o.badge) { const by = y0 + h * .02 - (PO ? PO.jy : 0), bxx = x - w * .46 + (o.mv && o.mv.kind === 'teleport' && PO ? face * PO.lx : 0); /* top-left of the head: clear of the move name and the needs-you bubble */ ctx.save(); ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = '#4a2c1a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(bxx, by, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.font = '20px system-ui, -apple-system, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(RPS[o.badge], bxx, by + 1); ctx.restore(); }      // ✊ ✋ ✌️
+    if (o.ko > 0) { ctx.save(); ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; for (let k = 0; k < 3; k++) { const a = t * 6 + k * 2.09; ctx.globalAlpha = Math.min(1, o.ko * 2); ctx.fillText('💫', x + Math.cos(a) * w * .38, y0 + h * .1 + Math.sin(a) * h * .06); } ctx.restore(); }
     /* what it is doing */
     const hx = x + w * .3, hy = y0 + h * .06;
     if (wait) T ? bubble(hx, hy, '❗ Needs you', '#ff3b4e', '#ffffff', 13) : bubble(hx, hy, '!', '#ffd23e', '#2a1a00', 15);
@@ -452,7 +484,7 @@
     /* the name tag: one short line; who they are shows on hover */
     if (o.s > .5 && T && !(hot || fresh || wait || work || hold)) o.tag = null;
     else if (o.s > .5 && T) o.tag = label(x, feet + 5 - alt, clip(T.title, 20), hot || fresh || wait || hold ? termSub(T) : null, fresh ? '#4dff88' : wait ? '#ff3b4e' : hold ? '#b9a8ff' : r.aura || '#ff4fd8', hot);
-    else if (o.s > .5) o.tag = label(x, feet + 5 - alt, c ? clip(c.short || c.title, 16) : r.name, wait ? r.form + ' · needs you' : hot ? (c ? r.name + ' · ' + r.anime : r.anime + ' · click to chat') : null, r.aura || '#ff4fd8', hot); }
+    else if (o.s > .5) o.tag = label(x, feet + 5 - alt, c ? clip(chatName(c, r), 16) : r.name, wait ? r.form + ' · needs you' : hot ? (c ? r.name + ' · ' + r.anime : r.anime + ' · click to chat') : null, r.aura || '#ff4fd8', hot); }
 
   function drawCard(i, x, y, w, col, hot, title, onWall) { const h = w * 10 / 16, im = thumb(i); cards[i] = { x, y, w, h };
     ctx.save(); if (onWall) { ctx.fillStyle = '#0b0a14'; ctx.fillRect(x + w * .2, y + h, 5, 18); ctx.fillRect(x + w * .8 - 5, y + h, 5, 18); }
@@ -461,19 +493,146 @@
     ctx.fillStyle = hexA('#ffffff', .05 + Math.sin(t * 1.3 + i) * .03); ctx.fillRect(x, y, w, h); ctx.restore();
     if (onWall) label(x + w / 2, y + h + 22, clip(title, 24), null, col, hot); }
 
-  function spread(dt) { const L = order.filter(o => !o.gone && o.rect && !(o.alt > .5));
+  function spread(dt) { const L = order.filter(o => !o.gone && o.rect && !(o.alt > .5) && !o.ar);
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j], dx = a.x - b.x, dy = (a.feet || 0) - (b.feet || 0), mx = (a.rect.w + b.rect.w) * .55, my = (a.rect.h + b.rect.h) * .32;
       if (Math.abs(dx) >= mx || Math.abs(dy) >= my) continue;
       const sx = dx ? Math.sign(dx) : (Math.random() < .5 ? -1 : 1), sd = a.d === b.d ? (Math.random() < .5 ? -1 : 1) : Math.sign(a.d - b.d), k = 1 - Math.abs(dx) / mx, step = 110 * dt * (.35 + k);
       [[a, 1], [b, -1]].forEach(([o, s]) => { if (hover && hover.slot === o) return; o.x = Math.max(bL, Math.min(bR, o.x + s * sx * step)); o.d = Math.max(0, Math.min(1, o.d + s * sd * dt * .45)); o.td = o.d; if (o.mode === 'walk' && Math.sign(o.tx - o.x) === -s * sx) o.tx = o.x; }); } }
+  /* ---------- the ring (Cory, Jam c6919086, 16 Dec 2026) ----------
+     "Always have two characters fighting each other and the other characters just watching around them. Whoever the winner is, they leave
+     and then come back in. The matches should be really short: a random rock, paper, scissors, but with their special moves."
+     A match is one throw each (TK_MOVES.rps: rock = the signature move, paper and scissors = two more of their moves); a draw throws again.
+     The winner steps out to the edge of the ring and comes back in; the loser joins the crowd and whoever has waited longest steps in. */
+  const AR_SLOW = .5;      /* Jam 44822a2a: slow the fight down (same one throw per match): ring moves play at half speed and every beat holds longer */
+  const RPS = { rock: '✊', paper: '✋', scissors: '✌️' }, BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' }, THROWS = ['rock', 'paper', 'scissors'];
+  const AR = window.TK_ARENA = { on: false, phase: 'off', t: 0, a: null, b: null, sideA: -1, round: 0, last: {}, spot: {}, crowdKey: '', msg: null, cx: 0, d: .5, gap: 0, base: 120, winner: null, loser: null, outT: 0, results: [], force: null, score: {}, dr: 0, rw: null, win: null };
+  /* Jam 701b48e4 (Cory, 17 Dec 2026): "best two out of three, not just best of one, they have to win twice". AR.score counts round wins per fighter key for this matchup;
+     a draw throws again (AR.dr = draws in a row, the third is forced to a winner). First to WIN_AT takes the match and gets the big WINS card (winCard). */
+  const WIN_AT = 2;
+  const canFight = o => !o.gone && o.s > .5 && !o.sb && o.r;
+  const nm = o => (o && o.r && o.r.name) || '?';
+  function arenaWalk(o, dt, hot) { const g = o.ar;      // walk to this character's spot in the ring and face the fight
+    if (!hot && !o.mv) { const dx = g.x - o.x, dd = g.d - o.d, far = Math.abs(dx) > 3 || Math.abs(dd) > .03;
+      if (far) { const sp = (g.run ? 190 : 110) * (.85 + o.d * .3), mv = Math.min(Math.abs(dx), sp * dt); if (Math.abs(dx) > 3) o.dir = dx > 0 ? 1 : -1; o.x += Math.sign(dx) * mv; o.d += Math.sign(dd) * Math.min(Math.abs(dd), dt * .9); o.ph += Math.max(mv / (o.base * .2), dt * 4); o.mode = 'walk'; }
+      else { o.mode = 'idle'; o.timer = 1; if (g.face) o.dir = g.face; } }
+    else if (o.mode === 'walk') o.mode = 'idle';
+    if (GR) { const [l, r] = lane(o.d, o.base * .16); o.x = Math.max(l, Math.min(r, o.x)); }      // never off the painted ground
+    o.td = o.d; o.tx = o.x; o.blink -= dt; if (o.blink < -.13) o.blink = 2.5 + Math.random() * 4; if (o.hop > 0) o.hop = Math.max(0, o.hop - dt * 2.2); if (o.ko > 0) o.ko = Math.max(0, o.ko - dt); }
+  const there = o => o && o.ar && Math.abs(o.ar.x - o.x) <= 6 && Math.abs(o.ar.d - o.d) <= .05 && !o.mv;
+  function arenaOff() { Object.keys(slots).forEach(k => { const o = slots[k]; o.ar = null; o.badge = null; o.ko = 0; if (o.mode === 'walk') o.mode = 'idle'; }); Object.assign(AR, { on: false, phase: 'off', a: null, b: null, msg: null, vs: null, win: null, score: {}, dr: 0, rw: null, crowdKey: '' }); }
+  function longestWaiting(L, not) { return L.filter(o => !not.includes(o)).sort((x, y) => (AR.last[x.key] ?? -1) - (AR.last[y.key] ?? -1) || (x.key < y.key ? -1 : 1))[0] || null; }
+  function setPhase(ph) { AR.phase = ph; AR.t = 0; }
+  function arena(dt) { const MV = window.TK_MOVES, L = order.filter(canFight);
+    if (!MV || !MV.rps || L.length < 2) { if (AR.on) arenaOff(); return; }
+    order.forEach(o => { if (!L.includes(o)) { o.ar = null; o.badge = null; } });
+    AR.on = true; AR.t += dt; AR.base = L[0].base; AR.gap = AR.base * .95;
+    const [gl, gr] = lane(AR.d, AR.base * .16); AR.gl = gl; AR.gr = gr; AR.cx = Math.max(gl + AR.gap + AR.base * .3, Math.min(gr - AR.gap - AR.base * .3, (bL + bR) / 2)); if (gr - gl < AR.gap * 2.6) AR.cx = (gl + gr) / 2;
+    if (!L.includes(AR.a) || !L.includes(AR.b) || AR.a === AR.b) {      // first fight, or a fighter left (chat closed, the sign-off alarm took Goku)
+      const keep = [AR.a, AR.b].find(o => o && L.includes(o)) || longestWaiting(L, []); AR.a = keep; AR.b = longestWaiting(L, [keep]); AR.sideA = AR.a.x <= AR.b.x ? -1 : 1;
+      [AR.a, AR.b].forEach(o => { o.badge = null; o.goMove = null; }); AR.round = 0; AR.msg = null; AR.vs = null; AR.win = null; AR.score = {}; AR.dr = 0; AR.rw = null; AR.winner = null; setPhase('gather'); }
+    const a = AR.a, b = AR.b, cx = AR.cx, gap = AR.gap, ringAt = (side, run) => { const [l, r] = lane(AR.d, AR.base * .16); return { x: Math.max(l, Math.min(r, cx + side * gap)), d: AR.d, face: -side, run }; };
+    a.ar = Object.assign(ringAt(AR.sideA, true), { opp: b, role: 'fight' }); b.ar = Object.assign(ringAt(-AR.sideA, true), { opp: a, role: 'fight' });
+    if (AR.phase === 'exit' && AR.winner === a) { const [l, r] = lane(AR.d, AR.base * .16), ex = Math.max(l, Math.min(r, cx + AR.sideA * (gap + AR.base * 1.5))); a.ar = { x: ex, d: AR.d, face: -AR.sideA, run: true, role: 'out' }; }      // the winner steps out of the ring…
+    crowd(L.filter(o => o !== a && o !== b));
+    const MVd = window.TK_MOVES;
+    if (AR.phase === 'gather') { if ((there(a) && there(b)) || AR.t > 7) { if (AR.round) AR.msg = { txt: 'Again!', t: 0, dur: 1.1 }; else { AR.msg = null; AR.vs = { a, b, t: 0, dur: 2.9 }; } setPhase('ready'); } }
+    else if (AR.phase === 'ready') { if (!AR.vs && AR.t > 1.3) throwNow(MVd, a, b, L); }
+    else if (AR.phase === 'round') { if ((AR.t > .9 && !a.mv && !b.mv) || AR.t > 10) result(a, b); }
+    else if (AR.phase === 'result') { if (AR.t > (AR.winner ? 3.7 : AR.rw ? 2.6 : 1.9)) { if (!AR.winner) { const sa = AR.score[a.key] || 0, sb = AR.score[b.key] || 0, rw = AR.rw; a.badge = b.badge = null; AR.rw = null; setPhase('ready'); AR.msg = { txt: !rw ? 'Again!' : sa === WIN_AT - 1 && sb === WIN_AT - 1 ? 'Final round!' : 'Round ' + (sa + sb + 1) + '!', t: 0, dur: 1.2 }; } else next(L); } }
+    else if (AR.phase === 'exit') { if (there(a) || AR.t > 5.5) { AR.outT += dt; if (AR.outT > 1 || AR.t > 6.5) { AR.winner = null; setPhase('gather'); } } } }      // …and comes back in
+  function throwNow(MVd, a, b, L) { AR.vs = null; const pickT = () => THROWS[Math.floor(Math.random() * 3)], f = AR.force; let ta = f ? f[0] : pickT(), tb = f ? f[1] : pickT(); AR.force = null;
+    if (AR.dr >= 2 && ta === tb && !f) tb = BEATS[ta];      // a third draw in a row would drag: someone wins
+    AR.ta = ta; AR.tb = tb; [[a, ta], [b, tb]].forEach(([o, th]) => { o.badge = th; o.goMove = MVd.rps(o.r, th); o.go = true; o.mode = 'idle'; o.dir = o.ar.face; });
+    L.forEach(o => { if (o === a || o === b || Math.random() > .55) return; const fav = Math.random() < .5 ? a : b; o.say = { txt: Math.random() < .5 && MVd.catchOf ? MVd.catchOf(o.r) : 'Go ' + nm(fav) + '!', t: -(.2 + Math.random() * 1.1) }; });
+    AR.round++; setPhase('round'); }
+  function result(a, b) { const ta = AR.ta, tb = AR.tb; a.badge = ta; b.badge = tb; AR.sideA = a.x <= b.x ? -1 : 1;      // Instant Transmission can swap their sides
+    if (ta === tb) { AR.winner = null; AR.rw = null; AR.dr++; AR.msg = { txt: RPS[ta] + ' vs ' + RPS[tb] + ' · draw!', t: 0, dur: 1.8 }; AR.results.push({ a: nm(a), b: nm(b), ta, tb, w: null }); setPhase('result'); return; }
+    const w = BEATS[ta] === tb ? a : b, l = w === a ? b : a, tw = w === a ? ta : tb, tl = w === a ? tb : ta; AR.dr = 0; const sw = AR.score[w.key] = (AR.score[w.key] || 0) + 1, sl = AR.score[l.key] || 0, done = sw >= WIN_AT; w.hop = 1; l.ko = done ? 1.6 : .9;
+    if (done) { AR.winner = w; AR.loser = l; AR.rw = null; AR.msg = null; AR.win = { w, l, sw, sl, t: 0, dur: 3.5 }; } else { AR.winner = null; AR.rw = w; AR.msg = { txt: RPS[tw] + ' beats ' + RPS[tl] + ' · ' + nm(w) + ' takes the round · ' + sw + '–' + sl, t: 0, dur: 2.4 }; }
+    AR.results.push({ a: nm(a), b: nm(b), ta, tb, w: nm(w), score: (AR.score[a.key] || 0) + '-' + (AR.score[b.key] || 0), match: done ? nm(w) : null }); if (AR.results.length > 50) AR.results.shift();
+    AR.last[a.key] = AR.last[b.key] = t; setPhase('result'); }
+  function next(L) { const w = AR.winner, l = AR.loser, ch = longestWaiting(L, [w, l]) || l;      // the loser joins the crowd; whoever has waited longest steps in
+    w.badge = l.badge = null; AR.a = w; AR.b = ch; AR.round = 0; AR.outT = 0; AR.score = {}; AR.dr = 0; AR.rw = null; AR.sideA = w.x <= (ch === l ? l.x : AR.cx) ? -1 : 1; setPhase('exit'); }
+  function crowd(C) { const key = C.map(o => o.key).sort().join(','), base = AR.base, cx = AR.cx, g = AR.gap;
+    /* Jam 44822a2a: no two characters may ever overlap. A spot is free only if it sits a full character width from every other spot,
+       or a full character height in front of / behind it; the ring and the winner's step-out spot stay clear. Spots are fixed for this ring, so nobody shuffles. */
+    const gk = [Math.round(cx), Math.round(base), Math.round(g), AR.d, Math.round(bL), Math.round(bR), W, H, C.length].join(',');
+    if (AR.spotsKey !== gk) { AR.spotsKey = gk; AR.crowdKey = ''; AR.spots = [];
+      for (let f = 1; f > .4 && AR.spots.length < C.length; f -= .12) { const sx = base * 136 / 188 * 1.12 * f, sy = base * 1.02 * f, hit = (p, q) => Math.abs(p.x - q.x) < sx && Math.abs(feetY(p.d) - feetY(q.d)) < sy, spots = [];
+        const keep = [-1, 1].map(sd => ({ x: cx + sd * g, d: AR.d })).concat([-1, 1].map(sd => ({ x: cx + sd * (g + base * 1.5), d: AR.d }))), cand = [];
+        for (let d = .02; d <= .845; d += .07) { const [l, r] = lane(d, base * .16); for (let x = l + ((cx - l) % (sx / 2)); x <= r; x += sx / 2) cand.push({ x, d, cost: Math.abs(x - cx) / base + Math.abs(d - AR.d) * 2.2 }); }      /* a dense grid: the packing below keeps only spots that touch nobody */
+        const bad = c2 => (Math.abs(feetY(c2.d) - feetY(AR.d)) < sy && Math.abs(c2.x - cx) < g * 1.75 + sx * .5) || keep.some(q => hit(c2, q)) || spots.some(q => hit(c2, q));
+        /* Jam b9ebbabb (Cory, 17 Dec 2026): "too crowded down here… have them circle around… space them out". The watchers stand evenly round a wide oval that fills
+           the ground (top to bottom of where they may stand, side to side). Each next watcher takes the free spot on the oval farthest from everyone already
+           placed (the fighters included), so they spread evenly. Anyone the oval can't hold goes to the free spot closest to the oval, never into a block by the fight. */
+        const fy = (feetY(.02) + feetY(.845)) / 2, ry = (feetY(.845) - feetY(.02)) / 2, [l0, r0] = lane(AR.d, base * .16), rx = Math.max(g * 1.75 + sx, Math.min(cx - l0, r0 - cx) - sx * .45);
+        const off = c2 => Math.abs(Math.hypot((c2.x - cx) / rx, (feetY(c2.d) - fy) / ry) - 1), far = (p, q) => Math.hypot((p.x - q.x) / rx, (feetY(p.d) - feetY(q.d)) / ry), onOval = cand.filter(c2 => { const r = Math.hypot((c2.x - cx) / rx, (feetY(c2.d) - fy) / ry); return r > .8 && r < 1.12 && c2.x > bL + sx * .7 && c2.x < bR - sx * .7; });      /* name tags stay inside the window */
+        while (spots.length < C.length) { let best = null, bv = -Infinity; for (const c2 of onOval) { if (bad(c2)) continue; let v = Infinity; for (const q of spots.concat(keep)) v = Math.min(v, far(c2, q)); v -= off(c2) * .5; if (v > bv) { bv = v; best = c2; } } if (!best) break; spots.push({ x: best.x, d: best.d }); }
+        cand.sort((p, q) => off(p) - off(q) || p.cost - q.cost); for (const c2 of cand) { if (spots.length >= C.length) break; if (bad(c2)) continue; spots.push({ x: c2.x, d: c2.d }); }
+        AR.spots = spots; } }      /* only a tiny window shrinks the gaps */
+    const spots = AR.spots.slice(); for (let j = 0; spots.length < C.length; j++) spots.push(spots[j % Math.max(1, AR.spots.length)] || { x: cx, d: .02 });
+    if (key !== AR.crowdKey) { AR.crowdKey = key; const free = spots.map((sp, i) => i), pairs = []; AR.spot = {};      // hand out the spots, nearest first, so nobody crosses the ring
+      C.forEach(o => free.forEach(i => pairs.push([Math.abs(spots[i].x - o.x) + Math.abs(spots[i].d - o.d) * base * 2 + i * .01, o.key, i]))); pairs.sort((x, y) => x[0] - y[0]);
+      const used = new Set(), done = new Set(); pairs.forEach(([, k, i]) => { if (used.has(i) || done.has(k)) return; used.add(i); done.add(k); AR.spot[k] = i; }); }
+    C.forEach(o => { const sp = spots[AR.spot[o.key]] || spots[0]; o.ar = { x: sp.x, d: sp.d, face: sp.x < cx ? 1 : -1, run: false, role: 'watch' }; if (o.badge) o.badge = null; }); }
+  function ringFloor() { const y = feetY(AR.d), x = AR.cx + nearOff, rx = AR.gap * 1.75, ry = Math.max(10, AR.base * .16); ctx.save(); ctx.setLineDash([10, 8]); ctx.lineWidth = 2.5; ctx.strokeStyle = hexA('#ffd23e', .75); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = hexA('#ffd23e', .08); ctx.fill(); ctx.restore(); }
+  function ringCall(dt) { vsCard(dt); scoreBoard(); winCard(dt); const m = AR.msg; if (!m) return; m.t += dt; if (m.t > m.dur) { AR.msg = null; return; } const k = Math.min(1, m.t * 8), y = feetY(AR.d) - AR.base * 1.5;
+    ctx.save(); ctx.globalAlpha = Math.min(1, (m.dur - m.t) * 5); bubble(AR.cx + nearOff, y - (1 - k) * 12, m.txt, '#ffd23e', '#2a1a00', 16); ctx.restore(); }
+  /* Jam 44822a2a: "as people come in, cool graphics: Luffy versus Itadori". Two name plates slam in from the sides with each fighter's portrait, a big VS pops in the middle with a flash */
+  function vsCard(dt) { const v = AR.vs; if (!v) return; v.t += dt; if (v.t > v.dur) { AR.vs = null; return; }
+    const ease = p => 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3), k = ease(v.t / .42), out = Math.min(1, (v.dur - v.t) / .35), Lf = v.a.x <= v.b.x ? v.a : v.b, Rf = Lf === v.a ? v.b : v.a;
+    const cx = AR.cx + nearOff, pw = Math.max(170, Math.min(W * .27, 260)), ph = Math.max(74, Math.min(100, H * .12)), sk = ph * .28, cy = Math.max(ph * .5 + 64, feetY(AR.d) - AR.base * 1.5 - ph * .55);
+    ctx.save(); ctx.globalAlpha = out;
+    const bw = (pw * 2 + 120) * k; ctx.fillStyle = 'rgba(12,6,24,.55)'; ctx.beginPath(); ctx.moveTo(cx - bw / 2 + sk, cy - ph * .62); ctx.lineTo(cx + bw / 2 + sk, cy - ph * .62); ctx.lineTo(cx + bw / 2 - sk, cy + ph * .62); ctx.lineTo(cx - bw / 2 - sk, cy + ph * .62); ctx.closePath(); ctx.fill();
+    if (v.t < .6) { ctx.strokeStyle = 'rgba(255,255,255,' + (.6 * (1 - v.t / .6)) + ')'; ctx.lineWidth = 2; for (let n = 0; n < 9; n++) { const yy = cy - ph * .55 + n * ph * 1.1 / 8, len = 60 + (n * 37) % 90, xx = cx + ((n % 2 ? 1 : -1) * (1 - k) * W * .5) + ((n * 53) % 140 - 70); ctx.beginPath(); ctx.moveTo(xx - len, yy); ctx.lineTo(xx + len, yy); ctx.stroke(); } }
+    const plate = (o, sd) => { const r = o.r, col = r.aura || '#ff4fd8', x0 = cx + sd * (pw / 2 + 42) + sd * (1 - k) * W * .7, l = x0 - pw / 2, rt = x0 + pw / 2, top = cy - ph / 2, bot = cy + ph / 2;
+      ctx.save(); ctx.beginPath(); ctx.moveTo(l + sk, top); ctx.lineTo(rt + sk, top); ctx.lineTo(rt - sk, bot); ctx.lineTo(l - sk, bot); ctx.closePath();
+      const gr = ctx.createLinearGradient(sd < 0 ? l : rt, top, sd < 0 ? rt : l, bot); gr.addColorStop(0, hexA(col, .95)); gr.addColorStop(1, 'rgba(20,10,30,.95)'); ctx.fillStyle = gr;
+      ctx.shadowColor = col; ctx.shadowBlur = 22; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 3; ctx.strokeStyle = '#fffaf0'; ctx.stroke(); ctx.clip();
+      const im = sprite(r).stand; if (im && im.complete && im.naturalWidth) { const ih = ph * 2.1, iw = ih * 136 / 188, px = sd < 0 ? l + sk * .2 : rt - sk * .2 - iw, py = top - ph * .06; ctx.save(); if (sd > 0) { ctx.translate(px + iw / 2, 0); ctx.scale(-1, 1); ctx.translate(-(px + iw / 2), 0); } ctx.drawImage(im, px, py, iw, ih); ctx.restore(); }
+      const tx = sd < 0 ? rt - sk - 10 : l + sk + 10; ctx.textAlign = sd < 0 ? 'right' : 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
+      ctx.font = `italic 900 ${Math.round(ph * .3)}px system-ui, -apple-system, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = '#1a0c06'; ctx.strokeText(r.name.toUpperCase(), tx, cy + ph * .04); ctx.fillStyle = '#ffffff'; ctx.fillText(r.name.toUpperCase(), tx, cy + ph * .04);
+      ctx.font = `800 ${Math.round(ph * .15)}px system-ui, -apple-system, sans-serif`; ctx.fillStyle = 'rgba(255,250,240,.85)'; ctx.fillText(r.anime || '', tx - sd * sk * .35, cy + ph * .3); ctx.restore(); };
+    plate(Lf, -1); plate(Rf, 1);
+    const vt = v.t - .3; if (vt > 0) { const pop = 1 + 1.6 * (1 - ease(vt / .28)), fs = ph * .95;
+      if (vt < .5) { ctx.strokeStyle = 'rgba(255,240,170,' + (1 - vt / .5) + ')'; ctx.lineWidth = 6 * (1 - vt / .5) + 1; ctx.beginPath(); ctx.arc(cx, cy, ph * (.4 + vt * 2.4), 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,' + (.35 * (1 - vt / .5)) + ')'; ctx.fillRect(cx - W, cy - ph * .62, W * 2, ph * 1.24); }
+      if (Math.floor(t * 14) % 3 === 0) { ctx.strokeStyle = '#fff6a0'; ctx.lineWidth = 2.2; for (let n = 0; n < 3; n++) { const ang = n * 2.1 + Math.floor(t * 14), r0 = fs * .55; let lx = cx + Math.cos(ang) * r0, ly = cy + Math.sin(ang) * r0 * .7; ctx.beginPath(); ctx.moveTo(lx, ly); for (let q = 0; q < 3; q++) { lx += Math.cos(ang) * fs * .14 + Math.sin(t * 90 + q + n) * 6; ly += Math.sin(ang) * fs * .1 + Math.cos(t * 70 + q) * 6; ctx.lineTo(lx, ly); } ctx.stroke(); } }
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(pop, pop); ctx.rotate(-.08); ctx.font = `italic 900 ${Math.round(fs)}px system-ui, -apple-system, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 10; ctx.strokeStyle = '#2a1200'; ctx.strokeText('VS', 0, 2); const vg = ctx.createLinearGradient(0, -fs * .45, 0, fs * .45); vg.addColorStop(0, '#fff6a0'); vg.addColorStop(.5, '#ffd23e'); vg.addColorStop(1, '#ff7a1a'); ctx.fillStyle = vg; ctx.shadowColor = '#ffb000'; ctx.shadowBlur = 24; ctx.fillText('VS', 0, 2); ctx.restore(); }
+    ctx.restore(); }
+  /* best-of-three score between the two fighters (Jam 701b48e4): ● = a round won, ○ = still to win */
+  function scoreBoard() { const a = AR.a, b = AR.b; if (!a || !b || AR.vs || AR.win || !/^(ready|round|result)$/.test(AR.phase)) return;
+    const Lf = a.x <= b.x ? a : b, Rf = Lf === a ? b : a, pip = o => { const n = Math.min(WIN_AT, AR.score[o.key] || 0); return '●'.repeat(n) + '○'.repeat(WIN_AT - n); };
+    ctx.save(); ctx.globalAlpha = .92; bubble(AR.cx + nearOff, feetY(AR.d) - AR.base * .42, nm(Lf) + '  ' + pip(Lf) + '   ' + pip(Rf) + '  ' + nm(Rf), 'rgba(20,10,34,.82)', '#ffe27a', 13); ctx.restore(); }
+  /* Jam 701b48e4: "just like this cool versus, I want the win to look cool like that too: Goku wins, and a big square with his face on it".
+     A gold-framed square portrait slams in over spinning light rays, the name + WINS! pops under it, confetti falls, then the winner steps out as before */
+  function winCard(dt) { const v = AR.win; if (!v) return; v.t += dt; if (v.t > v.dur) { AR.win = null; return; }
+    const ease = p => 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3), r = v.w.r, col = r.aura || '#ff4fd8', out = Math.min(1, (v.dur - v.t) / .35), k = ease(v.t / .38);
+    const cx = AR.cx + nearOff, S = Math.max(118, Math.min(210, H * .26)), cy = Math.max(S / 2 + 66, feetY(AR.d) - AR.base * 1.2 - S * .5 - 56);
+    ctx.save(); ctx.globalAlpha = out;
+    ctx.fillStyle = 'rgba(12,6,24,' + (.5 * k) + ')'; ctx.fillRect(0, cy - S * .5 - 30, W, S + 128);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * .5); for (let n = 0; n < 16; n++) { ctx.rotate(Math.PI / 8); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-S * .13, -S * 1.25 * k); ctx.lineTo(S * .13, -S * 1.25 * k); ctx.closePath(); ctx.fillStyle = n % 2 ? 'rgba(255,214,62,.26)' : hexA(col, .24); ctx.fill(); } ctx.restore();
+    const sc = 1 + 1.3 * (1 - k), rot = -.07 * k; ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.rotate(rot);
+    ctx.shadowColor = '#ffc400'; ctx.shadowBlur = 34; ctx.fillStyle = '#ffd23e'; rr(ctx, -S / 2 - 8, -S / 2 - 8, S + 16, S + 16, 16); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fffaf0'; rr(ctx, -S / 2 - 3, -S / 2 - 3, S + 6, S + 6, 12); ctx.fill();
+    rr(ctx, -S / 2, -S / 2, S, S, 10); ctx.save(); ctx.clip(); const bg = ctx.createRadialGradient(0, S * .1, S * .1, 0, 0, S * .8); bg.addColorStop(0, hexA(col, .95)); bg.addColorStop(1, '#1a0c2e'); ctx.fillStyle = bg; ctx.fillRect(-S / 2, -S / 2, S, S);
+    const im = sprite(r).stand; if (im && im.complete && im.naturalWidth) { const nw = im.naturalWidth, nh = im.naturalHeight || nw * 188 / 136, sw = nw * .78, sx = (nw - sw) / 2, sy = nh * .01; ctx.drawImage(im, sx, sy, sw, sw, -S / 2, -S / 2 + S * .04, S, S); }
+    if (v.t < .45) { ctx.fillStyle = 'rgba(255,255,255,' + (1 - v.t / .45) + ')'; ctx.fillRect(-S / 2, -S / 2, S, S); }
+    ctx.restore(); ctx.restore();
+    const vt = v.t - .32; if (vt > 0) { const pop = 1 + 1.4 * (1 - ease(vt / .26)), fs = Math.max(30, Math.min(56, S * .3)), ty = cy + S / 2 + fs * .78;
+      ctx.save(); ctx.translate(cx, ty); ctx.scale(pop, pop); ctx.rotate(-.05); ctx.font = `italic 900 ${Math.round(fs)}px system-ui, -apple-system, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      const txt = r.name.toUpperCase() + ' WINS!'; ctx.lineWidth = 10; ctx.strokeStyle = '#2a1200'; ctx.strokeText(txt, 0, 0); const g = ctx.createLinearGradient(0, -fs * .45, 0, fs * .45); g.addColorStop(0, '#fff6a0'); g.addColorStop(.5, '#ffd23e'); g.addColorStop(1, '#ff7a1a'); ctx.fillStyle = g; ctx.shadowColor = '#ffb000'; ctx.shadowBlur = 22; ctx.fillText(txt, 0, 0); ctx.shadowBlur = 0;
+      ctx.font = `800 ${Math.round(fs * .3)}px system-ui, -apple-system, sans-serif`; ctx.fillStyle = 'rgba(255,250,240,.92)'; ctx.fillText((r.anime ? r.anime + '  ·  ' : '') + v.sw + '–' + v.sl + ' vs ' + nm(v.l), 0, fs * .72); ctx.restore(); }
+    const cols = ['#ffd23e', '#ff4fd8', '#4fd8ff', '#7dff6a', '#ffffff', col]; for (let n = 0; n < 46; n++) { const sx = (n * 0.6180339) % 1, x = cx + (sx - .5) * Math.min(W, S * 5), sp = 90 + (n * 37) % 120, y = cy - S * .9 + ((v.t * sp + n * 23) % (S * 2.4)), a2 = v.t * 4 + n; ctx.save(); ctx.translate(x, y); ctx.rotate(a2); ctx.fillStyle = cols[n % cols.length]; ctx.globalAlpha = out * Math.min(1, v.t * 3); ctx.fillRect(-4, -2, 8, 4); ctx.restore(); }
+    ctx.restore(); }
   /* special moves take turns (Cory, 11 Dec 2026): every 5 s the next hero in line does theirs, and everyone else shouts their catchphrase back */
   const TURN = window.TK_TURN = { t: 2, last: '', seen: [], list: [] };
-  function turns(dt) { const MV = window.TK_MOVES; TURN.list = TURN.seen; TURN.seen = []; if (!MV) return; TURN.t -= dt; if (TURN.t > 0 || !TURN.list.length) return; TURN.t = MV.EVERY;
+  function turns(dt) { const MV = window.TK_MOVES; TURN.list = TURN.seen; TURN.seen = []; if (!MV || AR.on) return; TURN.t -= dt; if (TURN.t > 0 || !TURN.list.length) return; TURN.t = MV.EVERY;
     const L = TURN.list.slice().sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0), i = L.findIndex(o => o.key > TURN.last), who = L[i < 0 ? 0 : i]; TURN.last = who.key; who.go = true;
     L.forEach((o, k) => { if (o !== who) o.say = { txt: MV.catchOf ? MV.catchOf(o.r, who.r) : 'Whoa!', t: -(.55 + Math.random() * .9) }; }); }
   function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
     away = B.classList.contains('wb') || B.classList.contains('beside') ? away + dt : 0; if (away > .8) return;
-    plan(); turns(dt); smx += (mx - smx) * .05; nearOff = -smx * 22;
+    plan(); arena(dt); turns(dt); smx += (mx - smx) * .05; nearOff = -smx * 22;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.drawImage(far, -FARX - smx * 60, -my * 6, W + FARX * 2, H); ctx.drawImage(near, -NEARX + nearOff, 0, W + NEARX * 2, H);
     /* a sign that flickers now and then */
     flickNext -= dt; if (flickNext <= 0 && signs.length) { flick = { s: signs[Math.floor(Math.random() * signs.length)], left: .25 + Math.random() * .5 }; flickNext = 2 + Math.random() * 5; }
@@ -483,7 +642,7 @@
     cards.length = 0; const wallW = Math.max(130, Math.min(210, W * .12)); let wk = 0;
     F.forEach((f, i) => { if (UI.famAway && UI.famAway(f)) return; const c = live().find(x => x.fam === f.id); if (c) return; const x = W - 60 - wallW - wk * (wallW + 40) + nearOff * .8, y = H * .2 + (wk % 2) * 14; if (x < 20) return; drawCard(i, x, y, wallW, '#2ef2ff', hover && hover.fam === i, f.name, true); wk++; });
     /* the characters */
-    spread(dt); const front = o => o.d + (o.alt > .5 ? 10 : 0) + (isUsagi(o.r) ? 20 : 0), all = Object.keys(slots).map(k => slots[k]).sort((a, b) => front(a) - front(b));      /* Usagi always in front */ all.forEach(o => drawChar(o, dt)); if (window.TK_SB) window.TK_SB.after(ctx, dt, t, W, H); Object.keys(slots).forEach(k => { if (slots[k].gone && slots[k].s < .02) delete slots[k]; });
+    if (AR.on) ringFloor(); spread(dt); const front = o => o.d + (o.alt > .5 ? 10 : 0) + (isUsagi(o.r) ? 20 : 0), all = Object.keys(slots).map(k => slots[k]).sort((a, b) => front(a) - front(b));      /* Usagi always in front */ all.forEach(o => drawChar(o, dt)); if (AR.on) ringCall(dt); if (window.TK_SB) window.TK_SB.after(ctx, dt, t, W, H); Object.keys(slots).forEach(k => { if (slots[k].gone && slots[k].s < .02) delete slots[k]; });
     /* prototypes floating over their chat's character */
     order.forEach(o => { if (!o.c || !o.c.fam || !o.rect) return; const i = F.findIndex(f => f.id === o.c.fam); if (i < 0 || (UI.famAway && UI.famAway(F[i]))) return; const w = Math.max(74, Math.min(118, o.base * .8)), h = w * 10 / 16; o.cx += (o.head[0] - o.cx) * Math.min(1, dt * 5); const ty = o.rect.y - h - 26 + Math.sin(t * .8 + o.seed) * 3; o.cy = o.cy ? o.cy + (ty - o.cy) * Math.min(1, dt * 5) : ty; const x = o.cx - w / 2, y = o.cy; drawCard(i, x, y, w, o.r.aura || '#ff4fd8', hover && (hover.fam === i || hover.slot === o), F[i].name, false); });
     /* a car going by on the road */
@@ -525,6 +684,7 @@
     if (h.frog) return UI.open({ kind: 'frog' });
     if (h.slot.term) return talk(h.slot.term);
     const o = h.slot; if (o.c) return UI.open({ kind: 'chat', id: o.c.id });
+    if (window.TK_NEWCARD) return window.TK_NEWCARD(o.r);      // card.js: the Talk card, never the side panel (Cory's Jam efa0103a, 16 Dec 2026)
     pendingChar = o.r.key; const c = UI.newChat({ title: o.r.name, short: o.r.name }); made[c.id] = 1; UI.open({ kind: 'chat', id: c.id }); });
   /* a chat started by clicking a character and then left empty goes away again, so the street does not fill up with blank chats */
   const made = {}; UI.onChat.push(open => { if (open) return; Object.keys(made).forEach(id => { const c = D.chats.find(x => x.id === id); delete made[id]; if (c && c.state === 'idle' && !(c.msgs && c.msgs.length) && !c.queued) { c.state = 'gone'; UI.dropChat(c, false); const k = D.chats.indexOf(c); if (k >= 0) D.chats.splice(k, 1); delete MAP[id]; saveMap(); if (brought[id]) { const j = roster.findIndex(r => r.key === brought[id]); if (j >= 0) { roster.splice(j, 1); saveRoster(); } } } delete brought[id]; }); });
@@ -573,7 +733,7 @@
     .tk-find .tkt-res svg { width:34px; height:34px; flex:none; border-radius:50%; background:#2a2050; } .tk-find .tkt-res b { display:block; font-size:14px; } .tk-find .tkt-res small { display:block; font-size:12px; color:#c9bdf5; line-height:1.4; margin-top:2px; } .tk-find .tkt-res mark { background:#ff4fd855; color:#fff; border-radius:3px; padding:0 1px; }
     .tk-find .tkt-res i { font-style:normal; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; margin-left:6px; padding:2px 7px; border-radius:999px; background:#ffffff14; color:#b9a8ff; vertical-align:2px; } .tk-find .tkt-res i.tkt-need { background:#ff3b4e; color:#fff; }
   </style>`);
-  const termBadge = w => termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
+  const termBadge = w => termSent(w) ? ['tkt-ok', '✓ Draft sent · can close'] : termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
   function talk(w, note) { tFor = w.id; clearTimeout(tPoll); const [cls, lab] = termBadge(w);
     tdlg.innerHTML = `<div class="tk-card tk-talk" role="dialog" aria-label="${esc(w.title)}"><header><div class="nm">${TSPEC[w.id] ? A.icon(TSPEC[w.id]) : ''}<span>${TSPEC[w.id] ? `<strong>${esc(TSPEC[w.id].name)}</strong> · ${esc(TSPEC[w.id].anime)}` : 'Terminal'}</span></div><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <span class="tkt-st ${cls}">${esc(lab)}</span><h3>${esc(w.title)}</h3>
@@ -591,13 +751,16 @@
       const sum = tdlg.querySelector('#tksum'), ask = tdlg.querySelector('#tkask'), opts = tdlg.querySelector('#tkopts'), said = tdlg.querySelector('#tksaid'), send = tdlg.querySelector('#tksend');
       sum.lastChild.textContent = d.summary || d.recap || 'Nothing said yet.'; sum.classList.toggle('tkt-wait', !!d.pending);
       const w0 = TERMS.find(x => x.id === id); if (w0 && d.verdict && d.verdict !== w0.verdict) { w0.verdict = d.verdict; const [c2, l2] = termBadge(w0), b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st ' + c2; b.textContent = l2; } }      // the summary can turn an ask into a wait
-      ask.hidden = !d.ask; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
+      ask.hidden = !d.ask; ask.querySelector('small').textContent = 'Needs from you'; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
+      const dr = d.draft; if (w0 && dr) w0.draft = dr;      /* did he already send the Slack draft it asks for? (drafts.py, Jam 5c3062bc) */
+      if (dr && dr.sent === true) { ask.hidden = false; ask.classList.remove('tkt-wait'); ask.querySelector('small').textContent = 'Your Slack draft'; ask.querySelector('span').textContent = 'You already sent it' + (dr.when ? ' at ' + dr.when : '') + (dr.where ? ' in ' + dr.where : '') + '. Nothing needed from you.'; const b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st tkt-ok'; b.textContent = '✓ Draft sent · can close'; } }
+      else if (dr) say(dr.checked && !dr.pending ? 'Checked Slack at ' + new Date(dr.checked * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ': not sent yet, the draft is still waiting for you. I look again every few minutes.' : 'Checking Slack to see if you already sent it…');
       opts.innerHTML = (d.options || []).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('');
       if (d.said) { said.hidden = false; said.querySelector('.tkt-said').textContent = d.said; if (!d.ask) said.open = true; }
       { const nq = tdlg.querySelector('#tkneed'); if (nq) nq.disabled = !d.canReply; }
       send.disabled = !d.canReply; send.title = d.canReply ? 'Sends your answer to Claude in that window; it carries on there' : (d.state === 'working' ? 'Claude is busy in that window right now' : 'Open the window to answer there');
       if (!d.canReply && d.state === 'working') say('Claude is working in this window right now. You can answer when it stops.');
-      if (d.pending && n < 30) tPoll = setTimeout(() => loadBrief(id, n + 1), 2500); }).catch(() => {}); }
+      if ((d.pending || (d.draft && d.draft.sent !== true && (d.draft.pending || Date.now() / 1000 - d.draft.checked > 60))) && n < 60) tPoll = setTimeout(() => loadBrief(id, n + 1), 2500); }).catch(() => {}); }
   const say = (t, err) => { const m = tdlg.querySelector('#tkmsg2'); if (m) { m.textContent = t || ''; m.classList.toggle('tkt-err', !!err); } };
   function sendReply(text) { const id = tFor, w = TERMS.find(x => x.id === id), send = tdlg.querySelector('#tksend'); text = String(text || '').trim(); if (!text || !id) return say('Type an answer first.', true);
     send.disabled = true; say('Sending…'); stopMic();
@@ -644,6 +807,7 @@
   /* Cory's Jam 0c298700 (15 Dec 2026): the chat panel (Plain Claude chat and every other chat) gets the same 🎤 as the Talk card, and both get a
      one-tap "What do you need from me?" because he asks it all the time. In the panel it sends like Enter would; on the Talk card it is a ready answer. */
   const NEED_Q = 'What do you need from me?';
+  window.TK_IN = { made, charOf, assign, makeMic, NEED_Q, mapOf: id => MAP[id], pend: k => { pendingChar = k; }, pop: id => { const o = slots[id]; if (o) { o.pop = 1; o.hop = 1; } }, del: c => { c.state = 'gone'; UI.dropChat(c, false); delete MAP[c.id]; saveMap(); UI.news(); } };      // for card.js
   document.head.insertAdjacentHTML('beforeend', `<style>
     .chat form .tk-cmicw { display:flex; flex:none; }
     .chat form .tk-cmic, .chat form .tk-cmic:hover { all:unset; cursor:pointer; width:44px; height:44px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:19px; background:#ffffff; border:2px solid var(--line, #dfe6da); box-sizing:border-box; transition:transform .2s; }
@@ -760,13 +924,13 @@
       + `<button type="button" data-m="plain">⌨<span>Plain Claude chat<small>New character · talk here, in ${esc(PLACE || 'your work folder')}</small></span></button>`; }
   /* ⌨ Plain Claude chat (Cory's Jam 5fc7085b, 14 Dec 2026): no Terminal window. A new character joins the street (someone not out yet, nobody twice),
      its chat opens here, and Claude runs in daily.json's folder with permissions skipped; he talks to it in the chat panel. */
-  function plainChat(o) { o = o || {}; const out = new Set(roster.map(idOf)); Object.values(TSPEC).forEach(s => out.add(idOf(s)));
+  function plainChat(o) { o = o || {}; const out = new Set(roster.map(idOf).concat([...BAN])); Object.values(TSPEC).forEach(s => out.add(idOf(s)));
     const pick = pool().find(s => !out.has(idOf(s))); let key = null;
     if (pick) { const spec = clone(pick); delete spec.key; const base = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'char'; key = base; let n = 2; while (charOf(key)) key = base + '-' + n++;
       roster.push(Object.assign(spec, { key })); saveRoster(); }
     pendingChar = key; const r = key && charOf(key);
     const c = UI.newChat({ title: o.title || ((PLACE || 'Work') + ' chat'), short: r ? r.name : (o.short || PLACE || 'Work'), home: o.home || 'daily' }); made[c.id] = 1; if (key) brought[c.id] = key;
-    UI.open({ kind: 'chat', id: c.id }); if (UI.sfx) UI.sfx('click');
+    UI.open({ kind: 'chat', id: c.id, panel: o.home === 'meet' }); if (UI.sfx) UI.sfx('click');      // Meeting notes keeps its panel + notes pane; everything else gets the Talk card
     setTimeout(() => { const o = slots[c.id] || slots['idle|' + key]; if (o) { o.pop = 1; o.hop = 1; } }, 80); return c; }
   window.TK_PLAIN = plainChat;      // 📝 Meeting notes (notes.js) starts its chat the same way: TK_PLAIN({ title, short, home: 'meet' })
   let termTick = null, PLACE = '';      // PLACE = the work folder's name from daily.json (kept out of the code)
@@ -818,38 +982,73 @@
   addEventListener('keydown', e => { if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return; const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; if (!fdlg.hidden || !tdlg.hidden || document.querySelector('.tk-dlg:not([hidden])')) return; if (document.body.classList.contains('chat-on') || document.body.classList.contains('wb')) return; e.preventDefault(); openFind(); });
   const dlg = document.createElement('div'); dlg.className = 'tk-dlg'; dlg.hidden = true; document.body.append(dlg);
   const known = new Set(), dl = A.ANIME_NAMES.filter(n => !known.has(n) && known.add(n)).map(n => `<option value="${esc(n)}">`).join('');
-  function renderDlg(msg) { const castHtml = roster.map(r => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}</small>${isUsagi(r) ? '<i title="Always on the street">🌙</i>' : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`).join('');
+  /* pick my default six (Cory, Jam db04399e, 16 Dec 2026): a second view of this dialog. six = the draft list while picking (null = the normal Add view); Save writes tokyo-six */
+  let six = null;
+  const sixId = s => s.name + '|' + s.anime, chipOf = (s, btn) => `<span class="tk-chip">${A.icon(s)}${esc(s.name)} <small>${esc(s.anime)}</small>${btn}</span>`;
+  function renderSix(msg) { const chips = six.map((s, i) => chipOf(s, `<button type="button" data-sixrm="${i}" aria-label="Take ${esc(s.name)} out of your six" title="Remove">×</button>`)).join('') + '<span class="tk-slot">empty</span>'.repeat(Math.max(0, 6 - six.length));
+    dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Pick your default six"><header><b>Pick your default six</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
+      <p class="tk-sub">Reset brings back these six, plus Sailor Moon. Type an anime, pick who, then Add.</p>
+      <form class="tk-one" id="tkform" autocomplete="off"><input type="text" id="tkanime" list="tkknown" placeholder="Type an anime, like Bleach" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkknown">${dl}</datalist><select id="tkwho" aria-label="Which character" hidden></select><button type="submit" class="tk-go">Add</button></form>
+      <div class="tk-pv" id="tkprev"></div>
+      <div class="tk-msg" id="tkmsg" aria-live="polite">${msg || ''}</div>
+      <h4>Your six <small>· ${six.length} of 6</small></h4><div class="tk-cast">${chips}</div>
+      <div class="tk-fill">Fill from: <button type="button" class="tk-reset" data-sixstreet>who's on the street now</button> · <button type="button" class="tk-reset" data-sixorig>the original six</button>${six.length ? ` · <button type="button" class="tk-reset" data-sixclear>clear</button>` : ''}</div>
+      <footer><button type="button" class="tk-reset" data-sixback>← Back</button><button type="button" class="tk-go" data-sixsave>Save my six</button></footer></div>`; }
+  /* Jam 701b48e4: "I want whatever characters are on the screen represented here": every character on the street (chats AND Terminal windows), then the cast still waiting for a chat */
+  function streetCast() { const used = claimed(), out = roster.filter(r => isUsagi(r) || used.has(r.key)).map(r => ({ r })); TERMS.forEach(w => { const r = TSPEC[w.id]; if (r) out.push({ r, w }); }); return { out, wait: roster.filter(r => !out.some(x => x.r === r)) }; }
+  const castChip = (r, w) => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}${w ? ' · ⌨ ' + esc((w.title || 'Terminal').slice(0, 22)) : ''}</small>${isUsagi(r) ? '<i title="Always on the street">🌙</i>' : w ? `<button type="button" data-rmterm="${esc(w.id)}" aria-label="Take ${esc(r.name)} off the street" title="Take off the street">×</button>` : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`;
+  function renderDlg(msg) { if (six) return renderSix(msg); const sc = streetCast(), castHtml = sc.out.map(x => castChip(x.r, x.w)).join(''), waitHtml = sc.wait.map(r => castChip(r)).join('');
     dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Add an anime"><header><b>Add an anime</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkform" autocomplete="off"><input type="text" id="tkanime" list="tkknown" placeholder="Type an anime, like Bleach" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkknown">${dl}</datalist><select id="tkwho" aria-label="Which character" hidden></select><button type="submit" class="tk-go">Add</button></form>
       <div class="tk-pv" id="tkprev"></div>
       <div class="tk-msg" id="tkmsg" aria-live="polite">${msg || ''}</div>
-      <h4>Your cast <small>· out only when they have a chat</small></h4><div class="tk-cast">${castHtml}</div>
-      <footer><button type="button" class="tk-reset" data-reset>Reset to the first six</button></footer></div>`; }
+      <h4>On the street now <small>· ${sc.out.length}</small></h4><div class="tk-cast">${castHtml}</div>${waitHtml ? `<h4>Waiting for a chat <small>· out when they get one</small></h4><div class="tk-cast">${waitHtml}</div>` : ''}
+      <footer><button type="button" class="tk-reset" data-reset>${SIX ? 'Reset to my six' : 'Reset to the first six'}</button><button type="button" class="tk-six" data-six>⭐ Pick my default six</button></footer></div>`; }
   /* pick who from the anime (Cory, 10 Dec 2026): typing an anime fills the dropdown with its characters (cast.js), each in their fighting or sport outfit, with a preview */
   let picks = [];
   const castFor = v => { const sp = A.fromAnime(v); if (!sp) return []; const list = (window.ANIME_CAST || {})[sp.anime]; return list && list.length ? list.map(clone) : [sp]; };
   function showPick() { const sel = dlg.querySelector('#tkwho'), pv = dlg.querySelector('#tkprev'); if (!sel || !pv) return; const p = picks[+sel.value || 0];
     pv.innerHTML = p ? `${A.svg(p, 96, 'stand')}<div><b>${esc(p.name)}</b><small>${esc(p.anime)} · ${esc(p.img ? 'Painted original' : A.OUTFITS[p.outfit] || p.outfit)}</small>${picks.length > 1 ? `<small>${picks.length} characters to pick from</small>` : ''}</div>` : ''; }
   function updPick() { const v = dlg.querySelector('#tkanime').value.trim(), sel = dlg.querySelector('#tkwho'); const was = sel.selectedOptions[0] && sel.selectedOptions[0].textContent;
-    picks = v.length >= 2 ? castFor(v) : []; const on = p => roster.some(r => r.name === p.name && r.anime === p.anime);
-    sel.innerHTML = picks.map((p, i) => `<option value="${i}"${on(p) ? ' disabled' : ''}>${esc(p.name)}${on(p) ? ' · on the street' : ''}</option>`).join(''); sel.hidden = !picks.length;
+    picks = v.length >= 2 ? castFor(v) : []; const on = p => six ? isUsagi(p) || six.some(r => sixId(r) === sixId(p)) : roster.some(r => r.name === p.name && r.anime === p.anime), why = p => !six ? ' · on the street' : isUsagi(p) ? ' · always out' : ' · in your six';
+    sel.innerHTML = picks.map((p, i) => `<option value="${i}"${on(p) ? ' disabled' : ''}>${esc(p.name)}${on(p) ? why(p) : ''}</option>`).join(''); sel.hidden = !picks.length;
     const keep = picks.findIndex(p => p.name === was && !on(p)), free = picks.findIndex(p => !on(p)); if (keep >= 0) sel.value = String(keep); else if (free >= 0) sel.value = String(free);
-    const m = dlg.querySelector('#tkmsg'); if (m && picks.length && free < 0) m.innerHTML = `Everyone from <b>${esc(picks[0].anime)}</b> is already on the street. Try another anime.`; showPick(); }
+    const m = dlg.querySelector('#tkmsg'); if (m && picks.length && free < 0) m.innerHTML = `Everyone from <b>${esc(picks[0].anime)}</b> is already ${six ? 'in your six' : 'on the street'}. Try another anime.`; showPick(); }
   dlg.addEventListener('input', e => { if (e.target.id === 'tkanime') updPick(); });
   dlg.addEventListener('change', e => { if (e.target.id === 'tkwho') showPick(); });
-  const openDlg = () => { renderDlg(); dlg.hidden = false; setTimeout(() => { const n = dlg.querySelector('#tkanime'); if (n) n.focus(); }, 30); };
+  const openDlg = () => { six = null; renderDlg(); dlg.hidden = false; setTimeout(() => { const n = dlg.querySelector('#tkanime'); if (n) n.focus(); }, 30); };
   const closeDlg = () => { dlg.hidden = true; };
   add.onclick = openDlg;
   dlg.addEventListener('submit', e => { e.preventDefault(); const v = dlg.querySelector('#tkanime').value.trim(); if (!v) return;
-    const sel = dlg.querySelector('#tkwho'); if (!picks.length) updPick(); const spec = picks.length ? clone(picks[+sel.value || 0]) : A.fromAnime(v); if (!spec) return; delete spec.key; if (roster.some(r => r.name === spec.name && r.anime === spec.anime)) { renderDlg(`<b>${esc(spec.name)}</b> from ${esc(spec.anime)} is already on the street. Pick someone else, or add another anime.`); return openFocus(); }
+    const sel = dlg.querySelector('#tkwho'); if (!picks.length) updPick(); const spec = picks.length ? clone(picks[+sel.value || 0]) : A.fromAnime(v); if (!spec) return; delete spec.key;
+    if (six) { const say = m => { renderSix(m); openFocus(); };
+      if (spec.img) return say('Painted originals can’t be in the six. Pick someone from an anime.');
+      if (isUsagi(spec)) return say('Sailor Moon is always on the street, so she doesn’t need a spot.');
+      if (six.some(r => sixId(r) === sixId(spec))) return say(`<b>${esc(spec.name)}</b> is already in your six.`);
+      if (six.length >= 6) return say('Your six is full. Take someone out (×) to swap them.');
+      six.push(spec); return say(`${A.icon(spec)} <b>${esc(spec.name)}</b> is in your six${six.length < 6 ? ` · ${6 - six.length} to go` : '. Press Save my six'}.`); }
+    if (roster.some(r => r.name === spec.name && r.anime === spec.anime)) { renderDlg(`<b>${esc(spec.name)}</b> from ${esc(spec.anime)} is already on the street. Pick someone else, or add another anime.`); return openFocus(); }
     const base = spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'char'; let key = base, n = 2; while (charOf(key)) key = base + '-' + n++;
-    roster.push(Object.assign(spec, { key })); saveRoster(); renderDlg(`${A.icon(spec)} <b>${esc(spec.name)}</b> from ${esc(spec.anime)} joined the street.`); openFocus(); setTimeout(() => { const o = slots['idle|' + key]; if (o) o.pop = 1; }, 60); });
+    roster.push(Object.assign(spec, { key })); saveRoster(); if (BAN.delete(idOf(spec))) saveBan(); renderDlg(`${A.icon(spec)} <b>${esc(spec.name)}</b> from ${esc(spec.anime)} joined the street.`); openFocus(); setTimeout(() => { const o = slots['idle|' + key]; if (o) o.pop = 1; }, 60); });
   askMore = n => { if (!dlg.hidden) return; renderDlg(`${n === 1 ? 'A chat is' : n + ' chats are'} waiting for a character: everyone on the street already has one, and nobody is used twice. Add another anime.`); dlg.hidden = false; openFocus(); };
   const openFocus = () => setTimeout(() => { const n = dlg.querySelector('#tkanime'); if (n) n.focus(); }, 20);
   dlg.addEventListener('click', e => { if (e.target === dlg) return closeDlg(); const b = e.target.closest('button'); if (!b || b.type === 'submit') return;
     if (b.dataset.close !== undefined) return closeDlg();
-    if (b.dataset.rm) { if (isUsagi(charOf(b.dataset.rm))) return renderDlg('Sailor Moon always stays on the street.'); if (roster.length <= 1) return renderDlg('Keep at least one character on the street.'); roster = roster.filter(r => r.key !== b.dataset.rm); saveRoster(); Object.keys(MAP).forEach(k => { if (MAP[k] === b.dataset.rm) delete MAP[k]; }); saveMap(); return renderDlg(); }
-    if (b.dataset.reset !== undefined) { roster = A.STARTERS.map(clone); pinUsagi(); saveRoster(); return renderDlg('Back to the first six, with Sailor Moon.'); } });
+    if (b.dataset.rm) { const gone = charOf(b.dataset.rm); if (isUsagi(gone)) return renderDlg('Sailor Moon always stays on the street.'); if (roster.length <= 1) return renderDlg('Keep at least one character on the street.'); roster = roster.filter(r => r.key !== b.dataset.rm); saveRoster(); Object.keys(MAP).forEach(k => { if (MAP[k] === b.dataset.rm) delete MAP[k]; }); saveMap(); if (gone) { BAN.add(idOf(gone)); saveBan(); } return renderDlg(gone ? `<span><b>${esc(gone.name)}</b> left the street.</span>` : ''); }
+    if (b.dataset.rmterm) { const w = TERMS.find(x => x.id === b.dataset.rmterm); if (!w) return renderDlg(); const gone = TSPEC[w.id]; if (gone) { BAN.add(idOf(gone)); saveBan(); } delete TSPEC[w.id]; delete TCH[w.id];
+      const used = new Set(roster.map(idOf).concat([...BAN])); TERMS.forEach(x => { if (x !== w && TSPEC[x.id]) used.add(idOf(TSPEC[x.id])); }); const nr = termChar(w, used), o = slots['term|' + w.id]; if (o) { o.pop = 1; o.hop = 1; }
+      return renderDlg(`${A.icon(nr)}<span><b>${esc(gone ? gone.name : 'They')}</b> left the street. <b>${esc(nr.name)}</b> took the “${esc((w.title || 'Terminal').slice(0, 26))}” window.</span>`); }
+    if (b.dataset.reset !== undefined) { roster = firstSix(); pinUsagi(); saveRoster(); roster.forEach(r => BAN.delete(idOf(r))); saveBan(); return renderDlg(SIX ? 'Back to your six, with Sailor Moon.' : 'Back to the first six, with Sailor Moon.'); }
+    if (b.dataset.six !== undefined) { six = SIX ? firstSix().map(s => (delete s.key, s)) : []; renderSix(SIX ? 'Your saved six. Swap anyone, then Save.' : 'Pick up to six. Nobody is picked for you.'); return openFocus(); }
+    if (!six) return;
+    const pool6 = l => { const seen = new Set(); return l.filter(s => s && !s.img && !isUsagi(s) && !seen.has(sixId(s)) && seen.add(sixId(s))).slice(0, 6).map(s => { const c = clone(s); delete c.key; return c; }); };
+    if (b.dataset.sixrm !== undefined) { six.splice(+b.dataset.sixrm, 1); return renderSix(); }
+    if (b.dataset.sixstreet !== undefined) { six = pool6(roster); return renderSix('Filled from who’s on the street now.'); }
+    if (b.dataset.sixorig !== undefined) { six = pool6(A.STARTERS); return renderSix('Filled with the original six.'); }
+    if (b.dataset.sixclear !== undefined) { six = []; renderSix('Cleared. Type an anime to start.'); return openFocus(); }
+    if (b.dataset.sixback !== undefined) { six = null; return renderDlg(); }
+    if (b.dataset.sixsave !== undefined) { if (!six.length) return renderSix('Pick at least one character first.');
+      SIX = six.map(sixId); save('tokyo-six', SIX); six = null; return renderDlg(`Saved your six. <b>Reset to my six</b> puts them on the street.`); } });
   addEventListener('keydown', e => { if (!dlg.hidden && e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); closeDlg(); } }, true);
   dlg.addEventListener('keydown', e => e.stopPropagation());      // typing a name never sets off a shortcut (M, V, F…)
 

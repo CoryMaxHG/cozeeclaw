@@ -37,7 +37,7 @@
   const sawW = (() => { try { return JSON.parse(localStorage.getItem('cozy-saw-wait') || '{}') || {}; } catch (e) { return {}; } })();
   function waitNew(c) { return !!c && c.state === 'waiting' && sawW[c.id] !== (c.at || 0); }
   function sawWait(c) { if (!waitNew(c)) return; sawW[c.id] = c.at || 0; try { localStorage.setItem('cozy-saw-wait', JSON.stringify(sawW)); } catch (e) {} if (UI.news) UI.news(); }
-  UI.waitNew = waitNew;
+  UI.waitNew = waitNew; UI.sawWait = sawWait;      // the Talk card marks a reply as seen too (tokyo card.js)
   UI.news = () => { const box = $('notes'), go = id => () => UI.open({ kind: 'chat', id }), list = [];
     D.chats.forEach(c => { if (waitNew(c)) list.push({ k: 'w-' + c.id, id: c.id, t: `${c.title} needs you`, go: go(c.id) }); });
     D.chats.forEach(c => { if (c.state === 'done' && !c.seen) list.push({ k: 'd-' + c.id, id: c.id, t: `${c.title} is ready`, go: go(c.id) }); });

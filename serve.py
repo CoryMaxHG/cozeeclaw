@@ -17,6 +17,7 @@ import terminals      # Cory's Terminal to-dos (Tokyo world)
 import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo world)
 import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and press the Jam extension
 import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
+import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -1124,10 +1125,22 @@ def api(h, method, path, body):
         return 200, terminals.check_all()
     if u.path == '/api/termbrief':                          # Talk panel (Cory's Jam 70ca1a69, 13 Dec 2026): what a window is doing + the one thing it needs from him
         return terminals.brief((parse_qs(u.query).get('id') or [''])[0])
+    if method == 'POST' and u.path == '/api/chatbrief':      # the same card for a chat inside Cozeeclaw (Cory's Jam efa0103a, 16 Dec 2026)
+        return terminals.chat_brief(body)
     if method == 'POST' and u.path == '/api/termreply':      # his answer, typed (or said) in Cozeeclaw, goes to that window's Claude
         return terminals.reply(body.get('id'), body.get('text'))
     if u.path == '/api/termsearch':                         # 🔍 Find (Cory's Jam b13006bc, 13 Dec 2026): which window is about X
         return 200, terminals.search((parse_qs(u.query).get('q') or [''])[0])
+    if u.path == '/api/tasks':                              # 📋 Tasks list (tasks.py): newest first, for the last ?days
+        return 200, tasks.listing((parse_qs(u.query).get('days') or ['3'])[0])
+    if u.path == '/api/task':                               # one task in full: his words, the reply, every message sent or drafted
+        return tasks.detail((parse_qs(u.query).get('id') or [''])[0])
+    if method == 'POST' and u.path == '/api/taskcheck':      # 🔎 look again: did it do what he asked?
+        return tasks.recheck(str(body.get('id') or ''))
+    if method == 'POST' and u.path == '/api/taskask':        # 💬 ask about this task (Cory's Jam 8d261ae0): side chat, may settle the verdict
+        return tasks.ask(str(body.get('id') or ''), str(body.get('q') or ''))
+    if method == 'POST' and u.path == '/api/taskmark':       # ✅ Mark done / undo: his own verdict, turns the task green
+        return tasks.mark(str(body.get('id') or ''), str(body.get('verdict') or ''))
     if method == 'POST' and u.path == '/api/termact':        # show / resume / done / close one Terminal window
         return terminals.act(body.get('id'), str(body.get('act') or ''))
     if u.path == '/api/prefs':                              # her default model (Model and mode card · Make default)
