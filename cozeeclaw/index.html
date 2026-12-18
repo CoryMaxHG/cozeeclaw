@@ -13,7 +13,7 @@ try { var cv0 = JSON.parse(sessionStorage.getItem("cozy-veil") || "null"); if (c
 if (location.protocol === 'file:' && !/[?&]demo=/.test(location.search)) { try { fetch('http://localhost:8600/api/projects', { mode: 'no-cors' }).then(function () { location.replace('http://localhost:8600/cozeeclaw/' + location.search); }).catch(function () {}); } catch (e) {} }
 </script>
 <script>/* if you were inside a prototype before a refresh, start there straight away so the meadow never flashes */
-try { var r0 = JSON.parse(sessionStorage.getItem('meadow-wb')), p0 = new URLSearchParams(location.search).get('p'); if (r0 && (!p0 || r0.p === p0)) { document.body.classList.add('instant', 'wb'); if (r0.full) document.documentElement.classList.add('cover'); } } catch (e) {}
+try { var r0 = JSON.parse(sessionStorage.getItem('meadow-wb')), q0 = new URLSearchParams(location.search), p0 = q0.get('p'); if (!r0 && !q0.get('wb') && !q0.get('chat')) { r0 = JSON.parse(localStorage.getItem('cozy-open-' + (p0 || localStorage.getItem('cozy-last-project') || '')) || 'null'); if (r0 && !r0.f) r0 = null; } if (r0 && (!p0 || r0.p === p0)) { document.body.classList.add('instant', 'wb'); if (r0.full) document.documentElement.classList.add('cover'); } } catch (e) {}
 </script>
 <canvas id="scene" aria-label="Cozeeclaw scene"></canvas>
 <div class="hlabel" id="hlabel"></div><div class="fbub" id="fbub"></div>

@@ -133,7 +133,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 # ---------------------------------------------------------------- real chats
-import json, subprocess, threading, time, uuid
+import json, subprocess, threading, time, uuid, glob
 
 CLAUDE = shutil.which('claude') or os.path.expanduser('~/.local/bin/claude')
 # the projects Cozeeclaw shows, from settings.json: key -> folder. Each project's chats run in its own folder and are kept in data/<key>.json
@@ -178,7 +178,7 @@ HOUSE_RULES = (
     "Keep replies short: lead with the one-line answer, then at most a few short bullets. Use plain everyday words; avoid file names, paths and code terms unless she asks. "
     "If a request is vague or could mean several things (for example 'start building' with no detail), do NOT change, copy or create anything: ask one short question first. "
     "Before any change that touches more than the one thing asked for, say what you are about to do in a sentence and wait for a yes. "
-    "Only when she clearly asks for a new version of a prototype: make it as a new version folder beside the existing ones (they sit together in the prototype's folder named versions), a copy of the latest. A version folder's name IS the version's name everywhere (her project home's tabs, the Demo panel, VERSION_LIST): a capital V and the design's number, plus a dot and a small letter only when that design has more than one variation. A prototype's first version is V1. A variation of the same design: when it is the design's first variation, the existing folder is renamed to add .a (V1 becomes V1.a) and the new one is V1.b; after that it takes the next letter (V1.b -> V1.c). A structurally different design takes the next number with no letter (V2), and gets letters the same way once it has a variation (V2.a, V2.b). Renaming a lone version to add its .a is the ONE rename you do yourself, and in the same step you fix everything that names it: VERSION_LIST in every version, the redirect in the prototype's index.html, HANDOFF.md, and in _working/shared.json the key for that version and any _live value naming it. A prototype that still uses an older kind of name (A1, B1, or 1a, 2) keeps its own pattern unless she asks you to rename it. EVERY VERSION MUST HAVE AN EXPLANATION beside its name in her version menu; it is never blank. It comes from VERSION_LIST, kept in a .js file directly inside every version's folder, newest first, one line per version, with single quotes in exactly this form: const VERSION_LIST = [['V1.b', 'V1.b', 'Dark version'], ['V1.a', 'V1.a', 'Original, light version']]; (the first two are both the version's name; the third is the explanation: two to five plain words on what makes that version different, no apostrophes). Whenever you make a version, add it there in every version's code, with explanations for all of them; if a prototype has no VERSION_LIST yet, make one. Before you say a version is done, check that none is missing or blank. Her project home shows new version folders on its own, so do not tell her to refresh or reopen anything. "
+    "Only when she clearly asks for a new version of a prototype: make it as a new version folder beside the existing ones (they sit together in the prototype's folder named versions), a copy of the latest. A version folder's name IS the version's name everywhere (her project home's tabs, the Demo panel, VERSION_LIST): a capital V and the design's number, plus a dot and a small letter only when that design has more than one variation. A prototype's first version is V1. A variation of the same design: when it is the design's first variation, the existing folder is renamed to add .a (V1 becomes V1.a) and the new one is V1.b; after that it takes the next letter (V1.b -> V1.c). A structurally different design takes the next number with no letter (V2), and gets letters the same way once it has a variation (V2.a, V2.b). Renaming a lone version to add its .a is the ONE rename you do yourself, and in the same step you fix everything that names it: VERSION_LIST in every version, the redirect in the prototype's index.html, HANDOFF.md, and in _working/shared.json the key for that version and any _live value naming it. A prototype that still uses an older kind of name (A1, B1, or 1a, 2) keeps its own pattern unless she asks you to rename it. EVERY VERSION MUST HAVE AN EXPLANATION beside its name in her version menu; it is never blank. It comes from VERSION_LIST, kept in a .js file directly inside every version's folder, newest first, one line per version, with single quotes in exactly this form: const VERSION_LIST = [['V1.b', 'V1.b', 'Dark version'], ['V1.a', 'V1.a', 'Original, light version']]; (the first two are both the version's name; the third is the explanation: two to five plain words on what makes that version different, no apostrophes). Whenever you make a version, add it there in every version's code, with explanations for all of them; if a prototype has no VERSION_LIST yet, make one. Her version menu also groups versions by design (V1, V2…) down its left side, and EVERY DESIGN NEEDS ITS OWN HIGH-LEVEL EXPLANATION there, on what that whole design is about (the version explanations then say only what makes V2.a, V2.b… differ from each other). It comes from DESIGN_LIST, in the same .js file right under VERSION_LIST, newest design first, in exactly this form: const DESIGN_LIST = [['V2', 'Card wall by industry'], ['V1', 'Live home page, rebuilt']]; (two to five plain words, no apostrophes). Whenever you make a new design (V3), add its line there in every version's code. Before you say a version is done, check that no version or design explanation is missing or blank. Her project home shows new version folders on its own, so do not tell her to refresh or reopen anything. "
     "KEEPING A PROTOTYPE'S FOLDER TIDY. Her project home and the folder must say the same thing, so never rename a version folder or the prototype's dated folder yourself, except for the one case above (a lone version gaining its .a when a variation is added) (she renames a prototype with Rename in its chat's menu, which changes the folder and the name together). A prototype's dated folder holds exactly these at its top level: versions (one folder per version inside, and nothing else), assets (the pictures and video the versions share; a version reaches them through its own link assets -> ../../assets), index.html (opens the newest version) and HANDOFF.md. Everything else is working material and lives in ONE folder there, _working: _working/tests (the options sets), _working/sketches, _working/figma and _working/shared.json. Never put anything else at the top level of a prototype's folder. Do not leave backup copies, 'originals', 'removed from' folders or redirect stubs there: when something is no longer used, tell her what and why, and move it to the Mac Trash only when she agrees. "
     "If she asks for a completely new concept (not a new version), make a new dated folder in outputs named YYYY-MM-DD_short-name with a folder named versions inside it holding V1 (its first version), using whatever she pointed to as the starting point. Leave the prototype she referenced untouched. "
     "When you need her to choose between options, or you need more than one answer before you can go on, do not change anything: write one or two plain sentences, then END your reply with a block in exactly this form and nothing after it. The panel turns it into cards she taps through one at a time:\n"
@@ -364,6 +364,8 @@ def chats(pk):
                 if c.get('state') == 'working':
                     c['state'] = 'done'
                 c['partial'], c['queue'] = '', []
+                if c.get('session') and 'squeezed' not in c:      # chats from before squeezes were counted (17 Dec 2026): count them once from the conversation's own record
+                    threading.Thread(target=count_squeezes, args=(pk, c), daemon=True).start()
                 first = next((m[1] for m in c.get('msgs', []) if m[0] == 1), '')
                 if ('auto' not in c and not c.get('fam') and not c.get('hidden') and first.lower().startswith(c.get('title', '~').lower().rstrip('.'))) or c.get('auto'):
                     c['auto'] = True                           # still wearing its first-words name: give it a proper one
@@ -371,6 +373,33 @@ def chats(pk):
                         threading.Thread(target=smart_title, args=(pk, c), daemon=True).start()
             note_arts(STATE[pk])                                 # artifacts made before the list existed, or while the helper was off
         return STATE[pk]['chats']
+
+
+def count_squeezes(pk, c):
+    """How many times this conversation has been summarized to make room (Claude Code does it on its own when the conversation is full), and how full it was each time.
+    Read once from the conversation's record for chats that were going before this was counted (17 Dec 2026); after that the helper counts them as they happen."""
+    sid, n, ceil = c.get('session'), 0, 0
+    for f in glob.glob(os.path.join(os.path.expanduser('~/.claude/projects'), '*', sid + '.jsonl')):
+        try:
+            with open(f, 'rb') as fh:
+                for line in fh:
+                    if b'"compact_boundary"' not in line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    if ev.get('subtype') == 'compact_boundary':
+                        n += 1
+                        ceil = int((ev.get('compactMetadata') or {}).get('preTokens') or 0) or ceil
+        except Exception:
+            pass
+    with LOCK:
+        if c.get('session') == sid and 'squeezed' not in c:
+            c['squeezed'] = n
+            if ceil:
+                c['ceil'] = ceil
+    save(pk)
 
 
 def save(pk):
@@ -493,6 +522,11 @@ def _shut_if_idle(live, anyway=False):
         pass
 
 
+def is_clear(text):
+    """Her message is just /clear (or /new, /reset), maybe with the page's context note after it. Claude Code's own slash commands do not work in the chats here, so the helper does it."""
+    return isinstance(text, str) and text.split('\u2039context\u203a')[0].strip().lower() in ('/clear', '/new', '/reset')
+
+
 def run(pk, c):
     """One Claude Code session per chat. Messages sent while it is busy wait in line."""
     env = {k: v for k, v in os.environ.items() if not (k.startswith('CLAUDE_CODE') or k == 'CLAUDECODE')}
@@ -508,6 +542,14 @@ def run(pk, c):
                     text, mode = str(text.get('text') or ''), str(text.get('mode') or '')
                 c.update(state='working', partial='', doing='Thinking', steps=[], started=time.time())
             STOPPED.discard(c['id'])
+            if is_clear(text):                                   # /clear typed in the chat (17 Dec 2026, her ask): a real clear, like /clear in Claude Code. The chat keeps its place, name and prototype; the conversation starts over blank (no hand-off note: that is Start fresh)
+                with LOCK:
+                    for k in ('session', 'handoff', 'ask', 'earlier'):
+                        c.pop(k, None)
+                    c['msgs'] = [[0, 'Cleared. This is a brand-new conversation, so I remember nothing from before' + (', but the prototype and all its files are still here' if c.get('fam') else '') + '. What’s next?']]
+                    c.update(partial='', doing='', state='done', at=time.time(), used=0, squeezed=0, epoch=time.time(), born=time.time())
+                    save(pk)
+                continue
             fresh = text.startswith(FRESH)
             if fresh:
                 text = text[len(FRESH):]
@@ -530,6 +572,35 @@ def run(pk, c):
             if mode == 'research':
                 cmd += ['--effort', 'max']
             reply, texts, cur, err = '', [], '', ''
+            posted = False      # a reply was already put into the chat while the session went on listening (16 Dec 2026)
+
+            def post(final, err):
+                """A finished reply goes into the chat: questions become cards, options made during it sit under it, the chat is done or waiting on her."""
+                nonlocal had_sets
+                final, cards = split_questions(final) if not err else (final, None)
+                try:                                                # options made during this reply are remembered on it, so their card sits under this reply
+                    made = [o['slug'] for f in list_families(pk) if f['id'] == c.get('fam') for o in f['options'] if (f['id'], o['slug']) not in had_sets]      # only its OWN prototype's sets (16 Dec 2026: a free chat open for a long time picked up the sets another chat made on another prototype meanwhile)
+                    had_sets |= {(f['id'], o['slug']) for f in list_families(pk) for o in f['options']}
+                except Exception:
+                    made = []
+                with LOCK:
+                    if c.get('session'):
+                        c.pop('handoff', None)
+                    if cards:
+                        c['ask'] = cards
+                    else:
+                        c.pop('ask', None)
+                    c['msgs'].append([0, final, {'secs': int(time.time() - c.get('started', time.time())), 'steps': len(c.get('steps', []))} | ({'opts': made} if made else {}) | ({'mode': mode} if mode in MODE_RULES else {}) | {'model': chat_model(c)}])
+                    note_arts(STATE[pk], c)                          # a page this reply made goes on the project's list of artifacts
+                    c.update(partial='', doing='', state='waiting' if (cards or final.rstrip().endswith('?')) and not err else 'done', at=time.time())
+                    save(pk)
+                if c.get('auto') and not c.get('fam') and not c.get('hidden'):
+                    threading.Thread(target=smart_title, args=(pk, c), daemon=True).start()
+
+            def awake():
+                """Claude is working again in a session whose reply had already been put in the chat (something it watches spoke, or she sent a message): the chat says so."""
+                if posted and c.get('state') != 'working':
+                    c.update(state='working', partial='', doing='Thinking', steps=[], started=time.time())
             try:
                 proc = subprocess.Popen(cmd, cwd=PROJECTS[pk], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 PROCS[c['id']] = proc
@@ -549,14 +620,25 @@ def run(pk, c):
                     except Exception:
                         continue
                     t = ev.get('type')
+                    if t == 'system' and ev.get('subtype') == 'compact_boundary':      # the conversation was full, so Claude Code summarized it to make room (17 Dec 2026): each time loses detail, and her mushroom wilts so she knows to Start fresh
+                        meta = ev.get('compact_metadata') or ev.get('compactMetadata') or {}
+                        with LOCK:
+                            c['squeezed'] = c.get('squeezed', 0) + 1
+                            pre = int(meta.get('pre_tokens') or meta.get('preTokens') or 0)
+                            if pre:
+                                c['ceil'] = pre      # how full it really gets before a summary: less than the model's whole window
+                        continue
                     if t == 'system' and ev.get('subtype') == 'background_tasks_changed':      # the list of things Claude has running in the background
                         with LOCK:
                             live['bg'] = len(ev.get('tasks') or [])
                             if not live['bg'] and live['done'] and live['open']:      # the last of it ended after the reply finished: Claude is woken to carry on; if it is not, the door shuts in a while so the chat still ends
                                 threading.Timer(120, _shut_if_idle, args=(live,)).start()
                         continue
+                    if ev.get('parent_tool_use_id') and live['done']:      # a helper agent still working in the background after the reply finished (making pictures, say): that is not her chat working, so the chat stays done and her messages go straight in (her ask, 16 Dec 2026: 35 pictures kept her messages waiting for minutes)
+                        continue
                     if t == 'assistant' and live['done'] and live['open']:      # woken again after a finish (background work ended, or one of her messages arrived): it is working again
                         live['done'] = False
+                        awake()
                     if t == 'user' and ev.get('isReplay'):          # Claude has been given one of her messages
                         with LOCK:
                             if live['first']:
@@ -570,11 +652,11 @@ def run(pk, c):
                                             c['ask'] = early
                                         c['msgs'].append([0, reply, {'secs': int(time.time() - c.get('started', time.time())), 'steps': len(c.get('steps', []))}])
                                     reply, texts, cur = '', [], ''
-                                    c.update(partial='', doing='Thinking', steps=[], started=time.time())
+                                    c.update(state='working', partial='', doing='Thinking', steps=[], started=time.time())
                         continue
                     if t == 'user' and c.get('fam') is None:          # a step just finished (its result comes back as a 'user' event): if it made a new prototype, this chat becomes its chat now, so the prototype is never out in the world without its creature while Claude goes on writing (8 Dec 2026: before, this was only checked as the NEXT step began)
                         claim(pk, c, before)
-                    use = (ev.get('message') or {}).get('usage') if t == 'assistant' else None
+                    use = (ev.get('message') or {}).get('usage') if t == 'assistant' and not ev.get('parent_tool_use_id') else None      # a helper agent's own conversation is not this chat's
                     if use:                                         # how full the conversation is, as Claude Code reports it
                         c['used'] = int(use.get('input_tokens', 0)) + int(use.get('cache_read_input_tokens', 0)) + int(use.get('cache_creation_input_tokens', 0))
                     if ev.get('session_id'):
@@ -610,15 +692,22 @@ def run(pk, c):
                             live['done'] = True
                             if not live['bg']:
                                 live['open'] = False
-                            else:
-                                threading.Timer(1800, _shut_if_idle, args=(live, True)).start()
+                        if not fresh and c['id'] not in STOPPED:      # 16 Dec 2026: the reply is finished, so it goes in the chat now, not when the session ends. Something it started may still be running (a PR watch, say), keeping the session open for hours.
+                            # The reply is put in the chat NOW and the chat is done, instead of saying "Writing" until the session ends; her next message goes straight to the
+                            # listening session (/api/send), and whatever the background work wakes Claude to say comes in as a reply of its own. (Before, the door also shut
+                            # after half an hour of background work, leaving a session that could neither take her message nor end: it sat in line behind it for good.)
+                            now = ('Something went wrong: ' + err) if err and not reply else (reply or (texts[-1] if texts else ''))
+                            if now.strip():
+                                post(now, err)
+                                posted = True
+                            reply, texts, cur, err = '', [], '', ''
                         if not live['open']:
                             try:
                                 proc.stdin.close()
                             except Exception:
                                 pass
                 proc.wait(timeout=30)
-                if not reply and not texts and not err:
+                if not reply and not texts and not err and not posted:
                     err = (proc.stderr.read() or 'It stopped without answering.').strip()[-400:]
             except Exception as ex:
                 err = str(ex)
@@ -635,35 +724,26 @@ def run(pk, c):
                 adopt_sketches(pk, sketches)
             except Exception:
                 pass
+            if posted and c['id'] not in STOPPED and not (reply or texts or err):      # its last reply is already in the chat: nothing more to add
+                with LOCK:
+                    if c.get('state') == 'working':
+                        c.update(partial='', doing='', state='done', at=time.time())
+                    save(pk)
+                continue
             if c['id'] in STOPPED:
                 final, err = 'Stopped.' + ((' Here is what I had written so far:\n\n' + cur) if cur.strip() else ''), 'stopped'
-            final, cards = split_questions(final) if not err else (final, None)
-            try:                                                # options made during this reply are remembered on it, so their card sits under this reply
-                made = [o['slug'] for f in list_families(pk) for o in f['options'] if (f['id'], o['slug']) not in had_sets]
-            except Exception:
-                made = []
-            with LOCK:
-                if c.get('session'):
-                    c.pop('handoff', None)
-                if fresh and not err and final.strip():            # the long conversation is put away, readable; a new one begins from the note
+            if fresh and not err and final.strip():            # the long conversation is put away, readable; a new one begins from the note
+                final = split_questions(final)[0]
+                with LOCK:
                     c.pop('earlier', None)      # Start fresh keeps no earlier chats (her call, 18 Nov 2026): the hand-off note carries what matters, and any kept from before are cleared here
                     c['msgs'] = [[2, final], [0, 'Fresh start. I have the hand-off note from the earlier chat (tap it above to read it). What’s next?']]
                     c['handoff'] = final
                     c.pop('session', None)
                     c.pop('ask', None)
-                    c.update(partial='', doing='', state='done', at=time.time(), used=0, epoch=time.time(), born=time.time())      # a fresh start is a new planting
+                    c.update(partial='', doing='', state='done', at=time.time(), used=0, squeezed=0, epoch=time.time(), born=time.time())      # a fresh start is a new planting
                     save(pk)
-                    continue
-                if cards:
-                    c['ask'] = cards
-                else:
-                    c.pop('ask', None)
-                c['msgs'].append([0, final, {'secs': int(time.time() - c.get('started', time.time())), 'steps': len(c.get('steps', []))} | ({'opts': made} if made else {}) | ({'mode': mode} if mode in MODE_RULES else {}) | {'model': chat_model(c)}])
-                note_arts(STATE[pk], c)                          # a page this reply made goes on the project's list of artifacts
-                c.update(partial='', doing='', state='waiting' if (cards or final.rstrip().endswith('?')) and not err else 'done', at=time.time())
-                save(pk)
-            if c.get('auto') and not c.get('fam') and not c.get('hidden'):
-                threading.Thread(target=smart_title, args=(pk, c), daemon=True).start()
+                continue
+            post(final, err)
     finally:
         with LOCK:
             RUNNING.discard(c['id'])
@@ -764,6 +844,17 @@ def sketches_dir(fam_path):
     return work_path(fam_path, 'sketches', '_sketches')
 
 
+def _design_of(v, labels, designs):
+    """What a version's design (V2 for V2.a, V2.b…) is about: its line in DESIGN_LIST, or, for a design with only one version, that version's own explanation."""
+    code = labels.get(v, (v, ''))[0]
+    m = _re.match(r'^(V\d+|[A-Za-z]{1,2}(?=\d)|\d+)', code)
+    g = m.group(1) if m else code
+    if designs.get(g):
+        return designs[g]
+    same = [x for x in labels if (_re.match(r'^(V\d+|[A-Za-z]{1,2}(?=\d)|\d+)', labels[x][0]) or [None, None])[1] == g] if labels else []
+    return labels.get(v, (v, ''))[1] if len(same) <= 1 else ''
+
+
 def list_families(pk):
     """Prototypes = dated folders in the project's outputs; versions = the folders inside named like v1 or B1. Newest first.
     A prototype's name is its folder's name read aloud (pretty_slug), unless she typed an exact one (Rename in its chat's menu, /api/famname)."""
@@ -779,7 +870,7 @@ def list_families(pk):
         vd = vers_dir(full)
         vers = [v for v in os.listdir(vd) if _VER.match(v) and os.path.isfile(os.path.join(vd, v, 'index.html'))]
         vers.sort(key=_vkey, reverse=True)
-        labels = {}
+        labels, designs = {}, {}
         for v in vers:                                        # the newest version that keeps a list of names
             if labels:
                 break
@@ -792,6 +883,10 @@ def list_families(pk):
                     if 'VERSION_LIST' in txt:
                         for vid, code, name in _re.findall(r"\['((?:[A-Za-z]{1,2})?\d+(?:\.?[a-z])?)',\s*'([^']+)',\s*'([^']*)'", txt):
                             labels[vid] = (code, name)
+                        dm = _re.search(r"DESIGN_LIST\s*=\s*\[(.*?)\];", txt, _re.S)      # what each design (V1, V2…) is about, for the left side of the version menu (her ask, 16 Dec 2026)
+                        if dm:
+                            for gid, about in _re.findall(r"\['([^']+)',\s*'([^']*)'\]", dm.group(1)):
+                                designs[gid] = about
         if labels:
             top = max(_vkey(v) for v in labels if _VER.match(v))
             vers = [v for v in vers if v in labels or _vkey(v) > top]      # a folder the list does not name is shown only when it is newer than everything in the list (a fresh copy)
@@ -820,7 +915,7 @@ def list_families(pk):
         date = _dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
         meta = STATE.get(pk, {}).get('fams', {}).get(d, {})  # what Cozeeclaw keeps about a prototype: the exact name she typed, the screen it opens on, its page in Figma
         out.append({'id': d, 'options': sets, 'path': full, 'date': date.strftime('%b ') + str(date.day), 'slug': m.group(4), 'name': meta.get('name') or pretty_slug(m.group(4)), 'hash': meta.get('hash') or '', 'figma': meta.get('figma') or '', 'tdir': os.path.relpath(od, full).replace(os.sep, '/'), 'vdir': '' if vd == full else os.path.relpath(vd, full).replace(os.sep, '/'),
-                    'versions': [{'id': v, 'code': labels.get(v, (v, ''))[0], 'name': labels.get(v, (v, ''))[1]} for v in vers] or [{'id': '', 'code': 'V1', 'name': ''}]})
+                    'versions': [{'id': v, 'code': labels.get(v, (v, ''))[0], 'name': labels.get(v, (v, ''))[1], 'design': _design_of(v, labels, designs)} for v in vers] or [{'id': '', 'code': 'V1', 'name': '', 'design': ''}]})
     return out
 
 
@@ -1052,7 +1147,7 @@ def sync_state():
 
 
 def _anyone_working():
-    return any(c['id'] in RUNNING or c.get('state') == 'working' for p in PROJECTS for c in chats(p))
+    return any(c.get('state') == 'working' or (c['id'] in RUNNING and not (LIVE_IN.get(c['id']) or {}).get('done')) for p in PROJECTS for c in chats(p))      # a finished chat still listening for something it watches (16 Dec 2026) is not working
 
 
 def _restart_when_quiet():
@@ -1322,7 +1417,12 @@ def api(h, method, path, body):
             if 'model' in body:                                  # the model switch under the chat box: stays on this chat until she changes it
                 c['model'] = body['model'] if body['model'] in MODELS else ''
             mode = body.get('mode') if body.get('mode') in MODE_RULES else ''
-            live = LIVE_IN.get(c['id']) if body.get('now') else None      # Control+Enter while Claude is working: hand it over now instead of putting it in line. If nothing is running, or the reply has just finished, it goes in line like any other message.
+            live = LIVE_IN.get(c['id'])
+            listening = bool(live and live['done'] and live['open'] and live['proc'].poll() is None and c.get('state') != 'working')      # 16 Dec 2026: its reply is finished and in the chat, but the session stays open for something it watches in the background (part of run)
+            if is_clear(text):                                   # /clear never goes to Claude (it cannot do it): it waits in line and the helper clears the chat; a finished session still listening is ended below so it does not hold it up
+                live, listening = None, False
+            elif not (body.get('now') or listening) or mode:      # Control+Enter while Claude is working: hand it over now instead of putting it in line. A chat that is finished but still listening takes it straight away too. Anything else goes in line.
+                live = None
             handed = False
             if live and live['open'] and live['proc'].poll() is None:
                 try:
@@ -1330,10 +1430,19 @@ def api(h, method, path, body):
                     live['proc'].stdin.flush()
                     live['pending'].append(text)
                     handed = True
+                    if listening:
+                        c.update(state='working', partial='', doing='Thinking', steps=[], started=time.time())
                 except Exception:
                     handed = False
             if not handed:
                 c.setdefault('queue', []).append({'text': text, 'mode': mode} if mode else text)
+                pr = PROCS.get(c['id'])      # a finished chat whose session is still running and can take nothing (it listens with a mode message waiting, or its door is shut): end that session, so the message is not stuck behind it for good
+                if c['id'] in RUNNING and c.get('state') != 'working' and pr and pr.poll() is None:
+                    try:
+                        pr.stdin.close()
+                    except Exception:
+                        pass
+                    pr.terminate()
             if c['id'] not in RUNNING:
                 RUNNING.add(c['id'])
                 c['state'] = 'working'

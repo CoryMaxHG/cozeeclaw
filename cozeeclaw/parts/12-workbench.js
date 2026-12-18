@@ -10,7 +10,7 @@
   function show(fi, vid) { if (op) { op = null; renderOpts(); } setTimeout(renderExp, 0); const f = F[fi], v = f.versions.find(x => x.id === vid) || f.versions[0], c = chatFor(f.id, v.id); wb = { f: fi, v: v.id }; rememberVer(f.id, v.id);
     frame.style.backgroundImage = `url(${(f.thumbs && f.thumbs[v.id]) || f.thumb})`; $('wbopen').href = via(f.url(v.id));
     const dot = x => { if (true) return ''; const xc = chatFor(f.id, x.id); return xc && DOTC[xc.state] ? `<b style="--c:${DOTC[xc.state]}"></b>` : ''; };
-    $('wbtabs').innerHTML = `<span class="famname">${f.name}</span>` + f.versions.map(x => `<button data-v="${x.id}" ${x.name ? `data-tip="${esc(x.name)}" aria-label="${esc(x.code + ": " + x.name)}"` : ""} aria-pressed="${x.id === v.id}">${x.code}${dot(x)}</button>`).join('');      /* a prototype with one version shows its version pill too (V1), so the bar reads the same everywhere (her note, 19 Nov 2026) */
+    $('wbtabs').innerHTML = `<span class="famname">${f.name}</span>` + f.versions.map(x => `<button data-v="${x.id}" ${x.design ? `data-gd="${esc(x.design)}"` : ""} ${x.name ? `data-tip="${esc(x.name)}" aria-label="${esc(x.code + ": " + x.name)}"` : ""} aria-pressed="${x.id === v.id}">${x.code}${dot(x)}</button>`).join('');      /* a prototype with one version shows its version pill too (V1), so the bar reads the same everywhere (her note, 19 Nov 2026) */
     $('wbback').textContent = '←'; $('wbback').setAttribute('aria-label', 'Back to the meadow');      /* just the arrow (her call, 11/16): the prototype's name is already at the top of the chat, so it is not repeated here */
     $('dkver').innerHTML = f.versions.map(x => `<option value="${x.id}" ${x.id === v.id ? 'selected' : ''}>${x.code}${x.name ? ' · ' + x.name : ''}</option>`).join('');
     const stowed = !c && UI.famAway && UI.famAway(f); if (stowed) B.dataset.awayfam = 1; else delete B.dataset.awayfam;
@@ -34,14 +34,34 @@
   /* a browser refresh keeps you where you were: same prototype, same version, same screen, full screen or not */
   let backTo = '';
   let restoring = true;      /* where you are is written down the moment it changes and once a second, not only as the page closes: the Mac app does not always give the page a last word on refresh */
-  function saveWb() { if (restoring) return; try { if (wb === null) return sessionStorage.removeItem('meadow-wb'); let hash = ''; try { hash = protoIf.contentWindow.location.hash; } catch (e) {} sessionStorage.setItem('meadow-wb', JSON.stringify({ p: PK, f: F[wb.f].id, v: wb.v, full: B.classList.contains('full'), hash })); } catch (e) {} }
+  /* also kept for the next time the app opens (her ask, 16 Dec 2026: close the window on a Figma file + its chat, reopen, see them again). Closing the Mac app's window quits it,
+     which empties sessionStorage, so a copy goes in localStorage (OPEN_KEY), with what the window was showing: Code / Figma / Side by side, and the chat open with no prototype. */
+  const OPEN_KEY = 'cozy-open-' + PK;
+  function saveWb() { if (restoring) return; try { const chatOn = chat.classList.contains('on');
+      if (wb === null) { sessionStorage.removeItem('meadow-wb'); return chatOn ? localStorage.setItem(OPEN_KEY, JSON.stringify({ p: PK, chat: thread })) : localStorage.removeItem(OPEN_KEY); }
+      let hash = ''; try { hash = protoIf.contentWindow.location.hash; } catch (e) {} const o = { p: PK, f: F[wb.f].id, v: wb.v, full: B.classList.contains('full'), hash, view: B.dataset.view || '' };
+      sessionStorage.setItem('meadow-wb', JSON.stringify(o)); localStorage.setItem(OPEN_KEY, JSON.stringify(o)); } catch (e) {} }
   addEventListener('beforeunload', saveWb); addEventListener('pagehide', saveWb); setInterval(saveWb, 1000);
   let leaveT = 0, leaveEnd = null;
+  /* stepping out of a prototype and back in lands on the screen you left (her ask, 16 Dec 2026). The page is not thrown away on the way out: it stays loaded, hidden, its videos and sounds paused,
+     so coming back to the same prototype and version shows it exactly as it was (screen, scroll, what was typed), even on screens with no address of their own. Only the last one is kept.
+     A screen that does have its own address (#…) is also written down per version (cozy-lastpage), so it comes back after the page was dropped, e.g. the app was reopened. */
+  let kept = null;
+  const lastPages = () => { try { return JSON.parse(localStorage.getItem('cozy-lastpage')) || {}; } catch (e) { return {}; } };
+  function hush(w, out = []) { try { w.document.querySelectorAll('video,audio').forEach(m => { if (!m.paused) { out.push(m); try { m.pause(); } catch (e) {} } }); w.document.querySelectorAll('iframe').forEach(f => { try { hush(f.contentWindow, out); } catch (e) {} }); } catch (e) {} return out; }
+  function reuseKept(cur) { const k = kept; kept = null; if (!k || k.f !== cur.f.id || k.v !== cur.v.id || protoIf.getAttribute('src') === 'about:blank' || ifr !== protoIf) return false;
+    clearTimeout(loadT); backTo = ''; frame.style.backgroundImage = 'none'; ifr.classList.add('ready');
+    if (k.stale) { try { protoIf.contentWindow.location.reload(); } catch (e) { protoIf.src = protoIf.src; } } else { k.paused.forEach(m => { try { m.play().catch(() => {}); } catch (e) {} }); listenInside(); } return true; }
   function enter(fi, vid, instant) { if (wb !== null || !F[fi]) return; if (leaveEnd) { clearTimeout(leaveT); leaveEnd(); } const from = UI.famRect(fi); B.classList.add('wb'); frame.classList.add('on'); const cur = show(fi, vid || lastVer(fi)); fitBp(); setTimeout(fitBp, 0);
+    if (reuseKept(cur)) { if (from && !instant) { frame.animate([{ transform: flip(from, frame.getBoundingClientRect()), borderRadius: '60px' }, { transform: 'none', borderRadius: '22px' }], { duration: 560, easing: 'cubic-bezier(.2,.85,.25,1)' }); sfx('open'); } return; }
+    if (protoIf.getAttribute('src') !== 'about:blank' && ifr === protoIf) { protoIf.classList.remove('ready'); protoIf.src = 'about:blank'; }      /* a different prototype or version: the kept page goes */
+    if (!backTo) backTo = lastPages()[PK + '|' + cur.f.id + '|' + cur.v.id] || '';
     if (instant) { frame.style.backgroundImage = 'none'; ifr.classList.add('ready'); }
     if (!from || instant) return load(cur); const to = frame.getBoundingClientRect();
     frame.animate([{ transform: flip(from, to), borderRadius: '60px' }, { transform: 'none', borderRadius: '22px' }], { duration: 560, easing: 'cubic-bezier(.2,.85,.25,1)' }); sfx('open'); setTimeout(() => load(cur), 580); }      /* the sound of stepping in (part 13) is timed to this zoom */
-  function leave() { if (wb === null) return; if (rec) { clearInterval(rec.tick); clearInterval(rec.sample); clearTimeout(rec.giveUp); rec = null; native({ type: 'rec', cmd: 'stop' }); B.classList.remove('recing'); $('wbrec').lastChild.textContent = 'Record'; } setMark(false); setInspect(false); if (op) { op = null; renderOpts(); } delete B.dataset.view; freshThumb(wb.f); const fi = wb.f, now = frame.getBoundingClientRect(), wasFull = B.classList.contains('full'), scene = $('scene'); let to = wasFull ? null : UI.famRect(fi);
+  function leave() { if (wb === null) return; if (rec) { clearInterval(rec.tick); clearInterval(rec.sample); clearTimeout(rec.giveUp); rec = null; native({ type: 'rec', cmd: 'stop' }); B.classList.remove('recing'); $('wbrec').lastChild.textContent = 'Record'; } setMark(false); setInspect(false); if (op) { op = null; renderOpts(); } delete B.dataset.view; freshThumb(wb.f);
+    try { let h = ''; try { h = protoIf.contentWindow.location.hash; } catch (e) {} const m = lastPages(), key = PK + '|' + F[wb.f].id + '|' + wb.v; if (h && h !== '#') m[key] = h; else delete m[key]; localStorage.setItem('cozy-lastpage', JSON.stringify(m)); } catch (e) {}
+    kept = ifr === protoIf ? { f: F[wb.f].id, v: wb.v, stale: protoStale, paused: [] } : null; const fi = wb.f, now = frame.getBoundingClientRect(), wasFull = B.classList.contains('full'), scene = $('scene'); let to = wasFull ? null : UI.famRect(fi);
     if (to) { const k = new DOMMatrix(getComputedStyle(scene).transform).a || 1, cx = innerWidth / 2, cy = innerHeight / 2;
       to = { left: cx + (to.left - cx) / k, top: cy + (to.top - cy) / k, width: to.width / k, height: to.height / k }; }
     /* from full screen the meadow is completely hidden, so it is put back sharp and still first, then the prototype simply fades away over it: nothing heavy moves, so nothing flickers */
@@ -50,7 +70,7 @@
     frame.style.transition = 'none'; frame.style.willChange = 'transform, opacity'; B.classList.remove('wb'); B.classList.add('leaving'); wb = null; UI.chat(false);
     const dur = wasFull ? 320 : to ? 560 : 280, keys = wasFull ? [{ opacity: 1 }, { opacity: 0 }] : to ? [{ transform: 'none', borderRadius: '22px', opacity: 1 }, { opacity: 1, offset: .9 }, { transform: flip(to, now), borderRadius: '60px', opacity: 0 }] : [{ opacity: 1 }, { opacity: 0 }];
     frame.animate(keys, { duration: dur, easing: wasFull ? 'ease-in-out' : to ? 'cubic-bezier(.75,0,.8,.15)' : 'ease', fill: 'forwards' }); const anim = frame.getAnimations(); clearTimeout(loadT);
-    leaveEnd = () => { leaveEnd = null; anim.forEach(a => a.cancel()); frame.classList.remove('on'); ifr.classList.remove('ready'); ifr.src = 'about:blank'; Object.assign(frame.style, { left: '', top: '', right: '', bottom: '', width: '', height: '', margin: '', boxSizing: '' }); frame.style.transition = ''; frame.style.willChange = ''; scene.style.transition = '';
+    leaveEnd = () => { leaveEnd = null; anim.forEach(a => a.cancel()); frame.classList.remove('on'); ifr.classList.remove('ready'); if (kept && ifr === protoIf) kept.paused = hush(protoIf.contentWindow); else { kept = null; ifr.src = 'about:blank'; } Object.assign(frame.style, { left: '', top: '', right: '', bottom: '', width: '', height: '', margin: '', boxSizing: '' }); frame.style.transition = ''; frame.style.willChange = ''; scene.style.transition = '';
       chat.style.transition = 'none'; B.classList.remove('full', 'bare'); place(); void chat.offsetWidth; chat.style.transition = ''; B.classList.remove('leaving'); }; leaveT = setTimeout(leaveEnd, dur + 10); }
   /* in full screen the frog button can be dragged anywhere; its controls and the chat follow it */
   const dock = $('dock'), fb = $('dkfrog'); let dk = null, drag = null; try { dk = JSON.parse(localStorage.getItem('gh-dock')); } catch (e) {}
