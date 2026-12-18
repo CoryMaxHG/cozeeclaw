@@ -284,7 +284,14 @@ def split_questions(text):
 
 
 PROCS, STOPPED = {}, set()
-MODELS = ('fable', 'opus', 'sonnet')                         # what the model switch under her chat box can pick; '' = her own default (her settings)
+# ChatGPT's models (17 Dec 2026, her ask): a chat can run on OpenAI's Codex instead of Claude Code, with her ChatGPT sign-in. The Codex program comes inside the ChatGPT app.
+GPT_MODELS = {'gpt-6.3-astra': 'GPT-6.3 Astra'}
+CODEX = next((p for p in ('/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex', shutil.which('codex') or '') if p and os.path.isfile(p)), '')
+MODELS = ('fable', 'opus', 'sonnet') + tuple(GPT_MODELS)      # what the model switch under her chat box can pick; '' = her own default (her settings)
+
+
+def is_gpt(m):
+    return m in GPT_MODELS
 # her default model for chats with no pick of their own (27 Nov 2026): set from the chat's Model and mode card ("Make default"), kept in data/prefs.json.
 # Before this, a chat with no pick ran on her terminal default (~/.claude/settings.json "model") while the page called it Fable, so the label lied.
 # Until she picks one, it starts as that terminal default (or Opus, her call 7 Dec 2026; it was Fable), so nothing changes under her.
@@ -509,6 +516,46 @@ def _user_line(text):
     return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}}) + '\n'
 
 
+def _waiting_between(c):
+    """This chat's Claude has finished its reply and is open only to wait for her next message (or for background work it started)."""
+    live = LIVE_IN.get(c['id'])
+    return bool(live and live['done'] and live['open'] and live['proc'].poll() is None and c.get('state') != 'working')
+
+
+def _close_waiting(c):
+    """Close a chat's waiting Claude; its runner then ends the session and goes on to anything in the chat's line."""
+    live = LIVE_IN.get(c['id'])
+    if not live:
+        return
+    live['open'] = False
+    try:
+        live['proc'].stdin.close()
+    except Exception:
+        pass
+
+
+def _feed_queue(c, live):
+    """Called with LOCK held when a reply has finished. Messages she sent while it worked waited in line; the session now stays open (18 Dec 2026), so they
+    are handed to it as its next turns. One that needs a session of its own (another model, Plan first / Deep research, Start fresh, /clear) ends
+    this session instead, and the chat's runner takes the line from there."""
+    q = c.get('queue') or []
+    while q and live['open'] and live['proc'].poll() is None and not isinstance(q[0], dict) and not str(q[0]).startswith(FRESH) and not is_clear(q[0]) and live.get('model') == chat_model(c):
+        t = q.pop(0)
+        try:
+            live['proc'].stdin.write(_user_line(t))
+            live['proc'].stdin.flush()
+            live['pending'].append(t)
+        except Exception:
+            q.insert(0, t)
+            break
+    if q and live['open']:
+        live['open'] = False
+        try:
+            live['proc'].stdin.close()
+        except Exception:
+            pass
+
+
 def _shut_if_idle(live, anyway=False):
     """Background work ended after a reply finished and Claude was not woken to carry on: stop taking messages, so the session can end.
     anyway: something has been running in the background for half an hour after the reply finished (a preview server, say): stop taking messages all the same, as before."""
@@ -520,6 +567,114 @@ def _shut_if_idle(live, anyway=False):
         live['proc'].stdin.close()
     except Exception:
         pass
+
+
+QUIET = 30 * 60      # a chat's Claude stays open this long after its last reply, waiting for her next message (18 Dec 2026)
+
+
+def _shut_if_quiet(live):
+    """A chat's Claude stays open between her messages (18 Dec 2026): starting it again for every message made Claude Code re-send the whole list of
+    connected tools (Notion, Figma, Slack...), about 25-30k tokens each time, so chats filled up about 3 times faster than in her terminal.
+    After QUIET with no new message and nothing running in the background, it closes to free the Mac's memory; her next message starts it again."""
+    with LOCK:
+        if not (live['open'] and live['done'] and not live['bg'] and time.time() - live.get('done_at', 0) >= QUIET - 5):
+            return
+        live['open'] = False
+    try:
+        live['proc'].stdin.close()
+    except Exception:
+        pass
+
+
+def _quiet_from_now(live):
+    """Called with LOCK held, when a reply has finished and nothing is running in the background: the quiet clock starts again."""
+    live['done_at'] = time.time()
+    t = threading.Timer(QUIET, _shut_if_quiet, args=(live,))
+    t.daemon = True
+    t.start()
+
+
+def gpt_window(model):
+    """how much a ChatGPT model can hold, from the Codex model list (falls back to 272k)"""
+    try:
+        with open(os.path.expanduser('~/.codex/models_cache.json')) as f:
+            m = next(x for x in json.load(f)['models'] if x.get('slug') == model)
+        return int(m.get('context_window') or 272000)
+    except Exception:
+        return 272000
+
+
+def codex_turn(pk, c, text, mode):
+    """One message to a chat that runs on a ChatGPT model, through Codex (17 Dec 2026). Returns (reply, texts, err).
+    Codex keeps its own conversation (c['xsession']); the first message to it carries the house rules and, if the chat had been talking to Claude, the recent
+    conversation, so switching models mid-chat keeps the thread. Codex cannot take a message while it works: hers wait in line."""
+    if not CODEX:
+        return '', [], 'ChatGPT’s Codex was not found. It comes with the ChatGPT app.'
+    model = chat_model(c)
+    first = not c.get('xsession')
+    if first:
+        lead = 'How to work in this place (follow these throughout this conversation):\n' + HOUSE_RULES + '\n\n'
+        if c.get('ctx'):
+            lead += f"(This chat is about the prototype in {c['ctx']} of this project.)\n\n"
+        said = [m for m in c.get('msgs', [])[:-1] if m and m[0] in (0, 1) and isinstance(m[1], str)][-16:]
+        if said:
+            lead += '(Earlier in this chat, before it moved to you, with another assistant. Read it as background:)\n\n' + '\n\n'.join(('Her: ' if m[0] == 1 else 'Assistant: ') + m[1][:1500] for m in said) + '\n\n(Her new message:)\n\n'
+        text = lead + text
+    elif c.get('was_engine') == 'claude':      # back on this model after Claude answered here meanwhile
+        said = [m for m in c.get('msgs', [])[:-1] if m and m[0] in (0, 1) and isinstance(m[1], str)][-16:]
+        text = '(While you were away, this chat ran on another assistant. The latest of the conversation, as background:)\n\n' + '\n\n'.join(('Her: ' if m[0] == 1 else 'Assistant: ') + m[1][:1500] for m in said) + '\n\n(Her new message:)\n\n' + text
+    if mode in MODE_RULES:
+        text = MODE_RULES[mode] + '\n\n' + text
+    pics = [p for p in _re.findall(r'(' + _re.escape(UPLOADS) + r'/[^\s)]+\.(?:png|jpe?g|webp|gif))', text, _re.I) if os.path.isfile(p)]      # pictures she attached are handed over as pictures
+    conf = ['-c', 'sandbox_mode="' + ('read-only' if mode == 'plan' else 'workspace-write') + '"', '-c', 'sandbox_workspace_write.network_access=true',
+            '-c', 'sandbox_workspace_write.writable_roots=' + json.dumps([UPLOADS]), '-c', 'approval_policy="never"',
+            '-c', 'model_reasoning_effort="' + ('xhigh' if mode == 'research' else 'medium') + '"']
+    cmd = [CODEX, 'exec'] + (['resume', c['xsession']] if not first else []) + ['--json', '--skip-git-repo-check', '-m', model] + conf + sum((['-i', p] for p in pics), []) + ['-']
+    proc = subprocess.Popen(cmd, cwd=PROJECTS[pk], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    PROCS[c['id']] = proc
+    proc.stdin.write(text)
+    proc.stdin.close()
+    texts, err, win = [], '', gpt_window(model)
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except Exception:
+            continue
+        t, it = ev.get('type'), ev.get('item') or {}
+        if t == 'thread.started' and ev.get('thread_id'):
+            c['xsession'] = ev['thread_id']
+        elif t in ('item.started', 'item.updated', 'item.completed'):
+            k = it.get('type')
+            if k == 'agent_message' and t == 'item.completed' and it.get('text'):
+                texts.append(it['text'])
+                c['partial'] = it['text']
+                c['doing'] = 'Writing'
+            elif k == 'reasoning':
+                c['doing'] = 'Thinking'
+            elif (t == 'item.started' and k == 'command_execution') or (t == 'item.completed' and k in ('file_change', 'web_search', 'mcp_tool_call')):      # each step once, like Claude's
+                label = {'file_change': 'Changed files', 'web_search': 'Searched the web', 'mcp_tool_call': 'Used a tool'}.get(k, 'Ran a command')
+                if k == 'command_execution':
+                    cm = _re.sub(r"^/bin/(?:z|ba)?sh -lc ", '', str(it.get('command') or '')).strip('\'"')
+                    if cm:
+                        label = 'Ran ' + cm[:40] + ('…' if len(cm) > 40 else '')
+                c.setdefault('steps', []).append(label)
+                c['doing'] = label
+        elif t == 'turn.completed':
+            use = ev.get('usage') or {}
+            c['used'] = int(use.get('input_tokens') or 0)
+            c['win'] = win
+            c['ceil'] = int(win * .85)      # Codex summarizes on its own near the top of its window
+            c['ceil_by'] = 'gpt'
+        elif t in ('error', 'turn.failed'):
+            err = str((ev.get('error') or {}).get('message') if isinstance(ev.get('error'), dict) else ev.get('message') or ev.get('error') or 'It stopped with an error.')
+    proc.wait(timeout=60)
+    if not texts and not err:
+        err = (proc.stderr.read() or 'It stopped without answering.').strip()[-400:]
+    return (texts[-1] if texts else ''), texts, err
+
+
+class _CodexDone(Exception):
+    pass
 
 
 def is_clear(text):
@@ -544,7 +699,7 @@ def run(pk, c):
             STOPPED.discard(c['id'])
             if is_clear(text):                                   # /clear typed in the chat (17 Dec 2026, her ask): a real clear, like /clear in Claude Code. The chat keeps its place, name and prototype; the conversation starts over blank (no hand-off note: that is Start fresh)
                 with LOCK:
-                    for k in ('session', 'handoff', 'ask', 'earlier'):
+                    for k in ('session', 'xsession', 'handoff', 'ask', 'earlier'):
                         c.pop(k, None)
                     c['msgs'] = [[0, 'Cleared. This is a brand-new conversation, so I remember nothing from before' + (', but the prototype and all its files are still here' if c.get('fam') else '') + '. What’s next?']]
                     c.update(partial='', doing='', state='done', at=time.time(), used=0, squeezed=0, epoch=time.time(), born=time.time())
@@ -554,13 +709,17 @@ def run(pk, c):
             if fresh:
                 text = text[len(FRESH):]
                 c['doing'] = 'Writing a hand-off note'
-            if c.get('handoff') and not c.get('session'):      # the first message of a fresh conversation carries the note from the one before
+            if c.get('handoff') and not c.get('session') and not c.get('xsession'):      # the first message of a fresh conversation carries the note from the one before
                 text = "(This is a fresh conversation picking up earlier work on this prototype. Hand-off note from the earlier conversation, written by you; read it, and look at the files it points to, before acting:)\n\n" + c['handoff'] + "\n\n(End of hand-off note. Her message:)\n\n" + text
             before = {f['id'] for f in list_families(pk)}
             sketches = sketch_snap(pk)
             had_sets = {(f['id'], o['slug']) for f in list_families(pk) for o in f['options']}
-            if c.get('ctx') and not c.get('session'):
+            if c.get('ctx') and not c.get('session') and not is_gpt(chat_model(c)):
                 text = f"(This chat is about the prototype in {c['ctx']} of this project.)\n\n{text}"
+            if c.get('engine') == 'gpt' and not is_gpt(chat_model(c)):      # back on Claude after a ChatGPT model answered here: what was said meanwhile, so the thread is not lost
+                said = [m for m in c.get('msgs', [])[:-1] if m and m[0] in (0, 1) and isinstance(m[1], str)][-16:]
+                text = '(While you were away, this chat ran on another assistant. The latest of the conversation, as background:)\n\n' + '\n\n'.join(('Her: ' if m[0] == 1 else 'Assistant: ') + m[1][:1500] for m in said) + '\n\n(Her new message:)\n\n' + text
+            c['was_engine'], c['engine'] = c.get('engine'), ('gpt' if is_gpt(chat_model(c)) else 'claude')
             cmd = [CLAUDE, '-p', '--input-format', 'stream-json', '--replay-user-messages', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--append-system-prompt', HOUSE_RULES + MODE_RULES.get(mode, ''), '--add-dir', UPLOADS, '--settings', CHAT_SETTINGS, '--chrome']      # --chrome: a chat may LOOK at live sites in her own Chrome (guard.py keeps it off local pages)
             if c.get('session'):
                 cmd += ['--resume', c['session']]
@@ -584,7 +743,7 @@ def run(pk, c):
                 except Exception:
                     made = []
                 with LOCK:
-                    if c.get('session'):
+                    if c.get('session') or c.get('xsession'):
                         c.pop('handoff', None)
                     if cards:
                         c['ask'] = cards
@@ -601,7 +760,12 @@ def run(pk, c):
                 """Claude is working again in a session whose reply had already been put in the chat (something it watches spoke, or she sent a message): the chat says so."""
                 if posted and c.get('state') != 'working':
                     c.update(state='working', partial='', doing='Thinking', steps=[], started=time.time())
+            proc = None
             try:
+                if is_gpt(chat_model(c)):                          # a chat on a ChatGPT model goes through Codex instead (17 Dec 2026); the rest of this turn (posting, artifacts, Start fresh) is shared
+                    reply, texts, err = codex_turn(pk, c, text, mode)
+                    cur = reply
+                    raise _CodexDone
                 proc = subprocess.Popen(cmd, cwd=PROJECTS[pk], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 PROCS[c['id']] = proc
                 # Her words go in as a stream and the door stays open while Claude works (18 Nov 2026), so a message she sends with Control+Enter can be
@@ -611,7 +775,7 @@ def run(pk, c):
                 # A reply can finish more than once (8 Dec 2026): when Claude starts something in the background (a long command, a helper agent), Claude Code says the
                 # reply is finished, then wakes Claude again when that work ends. 'bg' counts what is still running, and the door stays open until a reply finishes with
                 # nothing left running, so Control+Enter keeps working through all of it (before, the door shut at the first finish and her messages waited till the very end).
-                live = LIVE_IN[c['id']] = {'proc': proc, 'pending': [], 'first': True, 'open': True, 'done': False, 'bg': 0}
+                live = LIVE_IN[c['id']] = {'proc': proc, 'pending': [], 'first': True, 'open': True, 'done': False, 'bg': 0, 'model': chat_model(c)}      # model: a message after she switches model needs a new session
                 proc.stdin.write(_user_line(text))
                 proc.stdin.flush()
                 for line in proc.stdout:
@@ -631,8 +795,8 @@ def run(pk, c):
                     if t == 'system' and ev.get('subtype') == 'background_tasks_changed':      # the list of things Claude has running in the background
                         with LOCK:
                             live['bg'] = len(ev.get('tasks') or [])
-                            if not live['bg'] and live['done'] and live['open']:      # the last of it ended after the reply finished: Claude is woken to carry on; if it is not, the door shuts in a while so the chat still ends
-                                threading.Timer(120, _shut_if_idle, args=(live,)).start()
+                            if not live['bg'] and live['done'] and live['open']:      # the last of it ended after the reply finished: Claude is woken to carry on; if it is not, the session waits for her next message like any finished one
+                                _quiet_from_now(live)
                         continue
                     if ev.get('parent_tool_use_id') and live['done']:      # a helper agent still working in the background after the reply finished (making pictures, say): that is not her chat working, so the chat stays done and her messages go straight in (her ask, 16 Dec 2026: 35 pictures kept her messages waiting for minutes)
                         continue
@@ -659,6 +823,8 @@ def run(pk, c):
                     use = (ev.get('message') or {}).get('usage') if t == 'assistant' and not ev.get('parent_tool_use_id') else None      # a helper agent's own conversation is not this chat's
                     if use:                                         # how full the conversation is, as Claude Code reports it
                         c['used'] = int(use.get('input_tokens', 0)) + int(use.get('cache_read_input_tokens', 0)) + int(use.get('cache_creation_input_tokens', 0))
+                        if c.get('ceil_by') == 'gpt':                 # back on Claude after a ChatGPT model: its smaller ceiling no longer applies
+                            c.pop('ceil', None); c.pop('ceil_by', None)
                     if ev.get('session_id'):
                         c['session'] = ev['session_id']
                     if t == 'stream_event':
@@ -688,10 +854,12 @@ def run(pk, c):
                         reply = ev.get('result') or ''
                         if ev.get('is_error'):
                             err = reply or 'It stopped with an error.'
-                        with LOCK:                              # the reply is finished: no more messages are taken by this session, unless something it started is still running in the background
+                        with LOCK:                              # the reply is finished. The session stays open for her next message (18 Dec 2026), until QUIET passes with nothing new
                             live['done'] = True
-                            if not live['bg']:
+                            if fresh:                           # a Start fresh turn: its session ends now, so the hand-off note is put in place right away
                                 live['open'] = False
+                            elif not live['bg']:
+                                _quiet_from_now(live)
                         if not fresh and c['id'] not in STOPPED:      # 16 Dec 2026: the reply is finished, so it goes in the chat now, not when the session ends. Something it started may still be running (a PR watch, say), keeping the session open for hours.
                             # The reply is put in the chat NOW and the chat is done, instead of saying "Writing" until the session ends; her next message goes straight to the
                             # listening session (/api/send), and whatever the background work wakes Claude to say comes in as a reply of its own. (Before, the door also shut
@@ -701,6 +869,14 @@ def run(pk, c):
                                 post(now, err)
                                 posted = True
                             reply, texts, cur, err = '', [], '', ''
+                            try:                                # a sketch page made during this reply opens in the project home now, not when the session ends half an hour later
+                                adopt_sketches(pk, sketches)
+                                sketches = sketch_snap(pk)
+                            except Exception:
+                                pass
+                        if not fresh:
+                            with LOCK:
+                                _feed_queue(c, live)
                         if not live['open']:
                             try:
                                 proc.stdin.close()
@@ -709,6 +885,8 @@ def run(pk, c):
                 proc.wait(timeout=30)
                 if not reply and not texts and not err and not posted:
                     err = (proc.stderr.read() or 'It stopped without answering.').strip()[-400:]
+            except _CodexDone:
+                pass
             except Exception as ex:
                 err = str(ex)
             final = ('Something went wrong: ' + err) if err and not reply else (reply or (texts[-1] if texts else ''))
@@ -739,6 +917,7 @@ def run(pk, c):
                     c['msgs'] = [[2, final], [0, 'Fresh start. I have the hand-off note from the earlier chat (tap it above to read it). What’s next?']]
                     c['handoff'] = final
                     c.pop('session', None)
+                    c.pop('xsession', None)
                     c.pop('ask', None)
                     c.update(partial='', doing='', state='done', at=time.time(), used=0, squeezed=0, epoch=time.time(), born=time.time())      # a fresh start is a new planting
                     save(pk)
@@ -1212,8 +1391,11 @@ def api(h, method, path, body):
         if pk not in PROJECTS:
             return 404, {'error': 'no such project'}
         with LOCK:
-            if any(x.get('fam') == fam and (x['id'] in RUNNING or x.get('state') == 'working') for x in chats(pk)):
+            if any(x.get('fam') == fam and ((x['id'] in RUNNING and not _waiting_between(x)) or x.get('state') == 'working') for x in chats(pk)):
                 return 409, {'error': 'A chat on it is still working.'}
+            for x in chats(pk):                              # a chat on it whose Claude is only waiting for her next message: that Claude is closed
+                if x.get('fam') == fam and _waiting_between(x):
+                    _close_waiting(x)
             if not trash_family(pk, fam):
                 return 500, {'error': 'It could not be moved to the Trash.'}
             for x in list(chats(pk)):
@@ -1387,6 +1569,8 @@ def api(h, method, path, body):
             if pr:
                 pr.terminate()
         elif u.path == '/api/delete':
+            if _waiting_between(c):                          # its Claude, open between messages, is closed with it
+                _close_waiting(c)
             chats(pk).remove(c)
             fam = str(c.get('fam') or '')
             if body.get('proto') and fam and trash_family(pk, fam):   # she chose "chat and prototype": its folder goes to the Mac's Trash (it can be put back from there), never erased
@@ -1394,14 +1578,18 @@ def api(h, method, path, body):
                     if x.get('fam') == fam:
                         x.pop('fam', None); x.pop('ver', None); x.pop('ctx', None)
         elif u.path == '/api/fresh':
-            if c['id'] in RUNNING or c.get('state') == 'working':
+            waiting = _waiting_between(c)                    # its Claude is open between messages (18 Dec 2026): the note is written in that same session, as the next message
+            if (c['id'] in RUNNING or c.get('state') == 'working') and not waiting:
                 return 409, {'error': 'busy'}
-            if not c.get('session'):
+            if not c.get('session') and not c.get('xsession'):
                 return 400, {'error': 'nothing to hand off'}
             c.setdefault('queue', []).append(FRESH + FRESH_PROMPT)
-            RUNNING.add(c['id'])
             c['state'] = 'working'
-            threading.Thread(target=run, args=(pk, c), daemon=True).start()
+            if waiting:                                      # Start fresh needs a turn of its own: the waiting session is closed, and the chat's runner then takes it from the line
+                _close_waiting(c)
+            else:
+                RUNNING.add(c['id'])
+                threading.Thread(target=run, args=(pk, c), daemon=True).start()
         elif u.path == '/api/send':
             text = (body.get('text') or '').strip()
             files = [f for f in (body.get('files') or []) if isinstance(f, dict) and str(f.get('path', '')).startswith(UPLOADS + os.sep) and os.path.isfile(f['path'])]
@@ -1411,17 +1599,17 @@ def api(h, method, path, body):
                 name_it(c, text or 'Pictures')
             foc = lambda f: {'focus': [round(float(v), 4) for v in f['focus']]} if isinstance(f.get('focus'), list) and len(f['focus']) == 2 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in f['focus']) else {}      # where a comment's mark sits on its picture, so the chat's small square thumbnail is cut round the mark, not the middle (8 Dec 2026)
             c['msgs'].append([1, text, [{'name': f.get('name', ''), 'url': f.get('url', ''), 'kind': f.get('kind', 'file')} | foc(f) for f in files]] if files else [1, text])
-            if files:      # pictures and files dropped into the chat: Claude is told where they are and to look at them
-                text += ('\n' if '‹context›' in text else '\n\n‹context›\n') + f"She attached {len(files)} file{'s' if len(files) != 1 else ''} with this message. Open each one with the Read tool before you answer:\n" + '\n'.join('- ' + f['path'] for f in files)
+            if files:      # pictures and files dropped into the chat: Claude is told where they are and to look at them, ONCE (18 Dec 2026: a chat opened the same comment screenshot twice)
+                text += ('\n' if '‹context›' in text else '\n\n‹context›\n') + f"She attached {len(files)} file{'s' if len(files) != 1 else ''} with this message. Open each one with the Read tool, once, before you answer (it stays in front of you for the rest of this chat, so never open the same one again):\n" + '\n'.join('- ' + f['path'] + (f" (made smaller for you to look at; if the picture itself goes into the work, use the full-size copy: {os.path.join(UPLOADS, 'full', os.path.basename(f['path']))})" if os.path.isfile(os.path.join(UPLOADS, 'full', os.path.basename(f['path']))) else '') for f in files)
             c.pop('ask', None)
             if 'model' in body:                                  # the model switch under the chat box: stays on this chat until she changes it
                 c['model'] = body['model'] if body['model'] in MODELS else ''
             mode = body.get('mode') if body.get('mode') in MODE_RULES else ''
             live = LIVE_IN.get(c['id'])
-            listening = bool(live and live['done'] and live['open'] and live['proc'].poll() is None and c.get('state') != 'working')      # 16 Dec 2026: its reply is finished and in the chat, but the session stays open for something it watches in the background (part of run)
+            listening = bool(live and live['done'] and live['open'] and live['proc'].poll() is None and c.get('state') != 'working' and live.get('model') == chat_model(c))      # 16 Dec 2026: its reply is finished and in the chat, but the session stays open for something it watches in the background (part of run)
             if is_clear(text):                                   # /clear never goes to Claude (it cannot do it): it waits in line and the helper clears the chat; a finished session still listening is ended below so it does not hold it up
                 live, listening = None, False
-            elif not (body.get('now') or listening) or mode:      # Control+Enter while Claude is working: hand it over now instead of putting it in line. A chat that is finished but still listening takes it straight away too. Anything else goes in line.
+            elif not (body.get('now') or listening) or mode or (live and live.get('model') != chat_model(c)):      # a message after she switched model (Opus to Astra, say) never goes to the session on the old one      # Control+Enter while Claude is working: hand it over now instead of putting it in line. A chat that is finished but still listening takes it straight away too. Anything else goes in line.
                 live = None
             handed = False
             if live and live['open'] and live['proc'].poll() is None:
@@ -1478,7 +1666,29 @@ def _upload(self):
                 break
             f.write(chunk)
             n -= len(chunk)
+    shrink_picture(path)
     self._json(200, {'path': path, 'url': '/f' + urllib.parse.quote(path)})
+
+
+PIC_MAX = 1400      # longest side, in pixels, of a picture Claude is shown
+
+
+def shrink_picture(path):
+    '''A big picture (a comment's screenshot, a retina screen grab) is made smaller before Claude sees it (17 Dec 2026): a full-size one cost a chat about
+    30,000 words of its room, so a fresh chat filled up in under half an hour. The full-size original is kept in uploads/full/, for when the picture itself is needed.'''
+    if os.path.splitext(path)[1].lower() not in ('.jpg', '.jpeg', '.png', '.webp', '.heic', '.gif', '.tif', '.tiff'):
+        return
+    try:
+        out = subprocess.run(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', path], capture_output=True, text=True, timeout=20).stdout
+        dims = [int(x) for x in _re.findall(r'pixel(?:Width|Height):\s*(\d+)', out)]
+        if len(dims) < 2 or max(dims) <= PIC_MAX:
+            return
+        full = os.path.join(UPLOADS, 'full', os.path.basename(path))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        shutil.copy2(path, full)
+        subprocess.run(['sips', '-Z', str(PIC_MAX), path], capture_output=True, timeout=30)
+    except Exception:
+        pass
 
 
 def _api_post(self):

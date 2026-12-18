@@ -8,7 +8,7 @@
    steps through the modes, as in her terminal; typed shortcuts /fable /opus /sonnet /plan /research /normal do the same (cmSlash, below). Only while a mode is on, a small green tag (#cmode) sits inside the chat box above her words ("Plan first ×"); a click turns the mode off.
    Each reply says which mode / model made it (modeTag), and a plan reply gets a Build this plan button that sends "go ahead" in the normal mode.
    `var`, not const: part 10 calls modeHook while the page is still starting, before this part has run. ---- */
-  var CM_MODELS = [['fable', 'Fable', 'The strongest'], ['opus', 'Opus', 'Strong too, a different take'], ['sonnet', 'Sonnet', 'Quicker, uses less']];
+  var CM_MODELS = [['fable', 'Fable', 'The strongest'], ['opus', 'Opus', 'Strong too, a different take'], ['sonnet', 'Sonnet', 'Quicker, uses less'], ['gpt-6.3-astra', 'GPT-6.3 Astra', 'ChatGPT’s, a different maker']];      /* GPT-6.3 Astra (17 Dec 2026, her ask) runs through ChatGPT’s Codex with her ChatGPT sign-in (codex_turn in serve.py) */
   /* her default model (27 Nov 2026): a chat she has not picked a model for runs on it. Set with "Make default" on a model in this card; the helper keeps it (data/prefs.json, /api/prefs)
      and passes it as --model. Before, an unpicked chat said Fable here but really ran on her terminal default (Opus), so she kept switching every new chat by hand. */
   var cmDef = 'opus';
@@ -44,11 +44,11 @@
     setTimeout(drawMode, 0); return o; }
   /* ---- typed shortcuts: /fable /opus /sonnet switch the model for this chat, /plan /research /normal the mode. Part 13 lists them first in the slash menu
      (picking one switches at once and empties the box) and runs cmSlash before sending, so "/research what changed in Veo" switches and sends the rest. ---- */
-  var CM_SLASH = [['fable', 'Fable answers this chat'], ['opus', 'Opus answers this chat'], ['sonnet', 'Sonnet answers this chat'], ['plan', 'Plan first: looks, changes nothing, comes back with a plan'], ['research', 'Deep research, for the next message'], ['normal', 'Back to the normal mode']];
-  function cmSlash(text) { const m = /^\/(fable|opus|sonnet|plan|research|normal)(?:\s+([\s\S]*))?$/i.exec(text || ''); if (!m) return null;      /* null = not a shortcut; otherwise the words after it */
+  var CM_SLASH = [['fable', 'Fable answers this chat'], ['opus', 'Opus answers this chat'], ['sonnet', 'Sonnet answers this chat'], ['astra', 'GPT-6.3 Astra (ChatGPT) answers this chat'], ['plan', 'Plan first: looks, changes nothing, comes back with a plan'], ['research', 'Deep research, for the next message'], ['normal', 'Back to the normal mode']];
+  function cmSlash(text) { const m = /^\/(fable|opus|sonnet|astra|plan|research|normal)(?:\s+([\s\S]*))?$/i.exec(text || ''); if (!m) return null;      /* null = not a shortcut; otherwise the words after it */
     const w = m[1].toLowerCase(), k = cmKey();
     if (w === 'plan' || w === 'research' || w === 'normal') { cmMode[k] = w === 'normal' ? '' : w; note(w === 'plan' ? 'Plan first is on' : w === 'research' ? 'Deep research is on for your next message' : 'Back to normal'); }
-    else { pickModel(k, w); note((CM_MODELS.find(x => x[0] === cmPick[k]) || CM_MODELS[0])[1] + ' answers this chat now'); }
+    else { pickModel(k, w === 'astra' ? 'gpt-6.3-astra' : w); note((CM_MODELS.find(x => x[0] === cmPick[k]) || CM_MODELS[0])[1] + ' answers this chat now'); }
     drawMode(); return (m[2] || '').trim(); }
   { const b = $('cmode'), menu = $('cmmenu');
     b.onclick = () => { cmMode[cmKey()] = ''; drawMode(); $('chati').focus(); }; if ($('cmtag')) $('cmtag').onclick = e => { e.stopPropagation(); if (menu.classList.contains('on')) menu.classList.remove('on'); else openModes(); };      /* the tag in the chat box: one click and the mode is off */
