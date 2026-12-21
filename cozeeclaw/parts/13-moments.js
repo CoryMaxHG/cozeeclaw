@@ -108,7 +108,7 @@
     addEventListener('keydown', key, true); document.body.append(d); setTimeout(() => inp.focus(), 30); }
   addEventListener('keydown', e => { const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName);
     if (e.key === 'Escape') { if (B.classList.contains('full')) full(false); else if (wb !== null) leave(); else UI.chat(false); proj.classList.remove('open'); }
-    else if (isKey(e, 'fill') && !typing && wb !== null) splitFill(); });      /* F = chat on the left, prototype filling the rest (part 12) */
+    else if (isKey(e, 'fill') && !typing && wb !== null) fillToggle(); });      /* F = the prototype fills the space edge to edge, F again = the size before (part 12, fillToggle) */
   addEventListener('DOMContentLoaded', () => { setTimeout(() => { restoring = false; }, 2500); if (LIVE) setTimeout(() => freshThumb(0), 1500); try { let r = JSON.parse(sessionStorage.getItem('meadow-wb')); if (!r && !q.get('wb') && !q.get('chat')) try { r = JSON.parse(localStorage.getItem(OPEN_KEY)); } catch (e) {}      /* a fresh app start has no sessionStorage: use what was open when the window closed (part 12) */
       const fi = r && r.p === PK && r.f ? F.findIndex(f => f.id === r.f) : -1; if (fi >= 0) { backTo = r.hash || ''; B.classList.add('instant'); enter(fi, r.v, true); if (r.full) full(true); if (r.view === 'figma' || r.view === 'both') setView(r.view); setTimeout(() => { B.classList.remove('instant'); document.documentElement.classList.remove('cover'); }, 600); } else { B.classList.remove('instant', 'wb'); document.documentElement.classList.remove('cover');
         if (r && r.p === PK && r.chat && (r.chat === 'frog' || chatOf(r.chat))) setTimeout(() => UI.chat(true, r.chat), 400); } } catch (e) { console.error('restore failed: ' + (e && e.stack || e)); B.classList.remove('instant', 'wb'); document.documentElement.classList.remove('cover'); }
@@ -138,6 +138,13 @@
       menu.onclick = e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) { verG = b.dataset.g; draw(); return; } const o = src.querySelectorAll('button')[+b.dataset.i]; closeFolds(); if (o) o.click(); };
       new MutationObserver(draw).observe(src, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-pressed'] }); draw(); };
     fold($('wbtabs'), 'ver'); fold($('wbsize'), 'size');
+    /* the top row always fits on one line (her ask, 17 Dec 2026: on her laptop it ran off the right edge). While it is too wide it tightens one step at a time:
+       1 the state's name and the version's note are cut short · 2 Record, Loom and Push lose their words (their tooltips stay) · 3 the state's name goes (the screen's stays)
+       · 4 the version's note goes · 5 Put away loses its word. Each time the window or the row changes, it starts again from the roomiest. */
+    { const bar = document.querySelector('.wbbar'), STEPS = 5; let busy = false;
+      const fitBar = () => { if (busy || !bar || !bar.offsetWidth) return; busy = true; for (let i = 1; i <= STEPS; i++) bar.classList.remove('fit' + i); for (let i = 1; i <= STEPS && bar.scrollWidth > bar.clientWidth + 1; i++) bar.classList.add('fit' + i); busy = false; };
+      let raf = 0; const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitBar); };
+      if (bar) { new ResizeObserver(soon).observe(bar); new MutationObserver(soon).observe(bar, { childList: true, subtree: true, characterData: true }); addEventListener('resize', soon); soon(); } }
     addEventListener('click', closeFolds); addEventListener('blur', closeFolds); addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.sqm.on')) { closeFolds(); e.stopImmediatePropagation(); } }, true); }
 
   /* ---- Put away: a prototype she is done with for now leaves the meadow and waits in a list in the top row.
@@ -163,7 +170,7 @@
     const CHAT = '<svg class="mi" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7l-3 2.5V11h0.5a2 2 0 0 1-2-2z"/></svg>';
     $('wbback').after(b); b.onclick = () => { if (wb === null) return; if (mode === 'away') putAwayFam(F[wb.f]); else if (mode === 'start') $('wbchat').click(); };
     setInterval(() => { const f = LIVE && wb !== null && F[wb.f], m = !f ? '' : famChats(f).length ? 'away' : B.dataset.awayfam && !B.classList.contains('chat-on') ? 'start' : '';
-      if (m === mode) return; mode = m; b.hidden = !m; if (m) { b.innerHTML = m === 'away' ? cmIc('away') + '<span>Put away</span>' : CHAT + '<span>Start a chat</span>'; b.setAttribute('aria-label', m === 'away' ? 'Put this prototype away' : 'Start a chat on this prototype'); } }, 300); }
+      if (m === mode) return; mode = m; b.hidden = !m; if (m) { b.innerHTML = m === 'away' ? cmIc('away') + '<span>Put away</span>' : CHAT + '<span>Start a chat</span>'; b.setAttribute('aria-label', m === 'away' ? 'Put this prototype away' : 'Start a chat on this prototype'); b.title = m === 'away' ? 'Put away' : 'Start a chat'; } }, 300); }
   /* right-click a chat in the world: the world's own menu (Try another kind, Make it a flower, Delete) also gets Open and Put away from here.
      A world puts UI.ctxRows(chat) in its menu and hands a click on a [data-ctx] row to UI.ctxAct(action, chat). Put away is for prototypes; a plain chat shows it greyed with why (her ask, 30 Nov 2026) */
   UI.ctxRows = c => { if (!c || !LIVE) return ''; const f = c.fam && F.find(g => g.id === c.fam), busy = f && famBusy(f);

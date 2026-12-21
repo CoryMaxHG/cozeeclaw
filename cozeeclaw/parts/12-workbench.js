@@ -96,6 +96,12 @@
     const size = (w, h) => { zoom = 1; bp = w; try { localStorage.setItem('meadow-bp', bp); } catch (err) {} fitBp(); setVh(h); };
     glide(() => { if (wasFull) full(false); else if (chatOff) UI.chat(true);
       if (!sized) return; if (!filled) { fWas = { w: bp, h: vhNow }; size(0, 0); } else if (!wasFull && !chatOff && fWas) { const s = fWas; fWas = null; size(s.w, s.h); } }); }
+  /* F now (her ask, 17 Dec 2026): the prototype fills the space edge to edge (the Fill size), top bar and chat left as they are; F again goes back to the size before.
+     From full screen it comes back out to the filled view. (Before: F also opened the chat on the left, splitFill above; then for an hour F was full screen.) */
+  function fillToggle() { if (wb === null) return; const wasFull = B.classList.contains('full'), filled = !bp && !vhNow;
+    const sized = !B.classList.contains('opting') && !B.classList.contains('stating') && !B.classList.contains('pairing') && B.dataset.view !== 'figma';
+    const size = (w, h) => { zoom = 1; bp = w; try { localStorage.setItem('meadow-bp', bp); } catch (err) {} fitBp(); setVh(h); };
+    glide(() => { if (wasFull) full(false); if (!sized) return; if (!filled) { fWas = { w: bp, h: vhNow }; size(0, 0); } else if (!wasFull && fWas) { const s = fWas; fWas = null; size(s.w, s.h); } }); }
   $('wbback').onclick = $('dkback').onclick = leave;
   $('wbtabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (op) { closeOpts(); if (b.dataset.v !== wb.v) load(show(wb.f, b.dataset.v)); return; } if (b.dataset.v !== wb.v) load(show(wb.f, b.dataset.v)); };      /* picking a version while in an experiment takes you back to the prototype */
   $('dkver').onchange = e => load(show(wb.f, e.target.value));
