@@ -108,7 +108,8 @@ def get(date, show=False):
     if show:                     # the pane is showing this date: it is the one the chat fills
         os.makedirs(NOTES, exist_ok=True)
         open(os.path.join(NOTES, 'current.txt'), 'w').write(date + '\n')
-    return 200, {'date': date, 'title': _title(date), 'next': next_meeting(), 'dates': dates(), 'sections': parse(text), 'mtime': mtime, 'exists': bool(mtime)}
+    return 200, {'date': date, 'title': _title(date), 'next': next_meeting(), 'dates': dates(), 'sections': parse(text), 'mtime': mtime, 'exists': bool(mtime),
+                 'channel': CFG.get('channel') or ''}      # names the ✍️ button: 'Write my updates in <channel>'
 
 
 def save(body):
@@ -149,7 +150,7 @@ def rules():
         "Names come from an auto-transcript, so write a name only when you are fairly sure of it. "
         "When the transcript is saved, move only the uploaded copy (the file under data/uploads, never his original) to the Trash to free the space. "
         "Then reply in two or three short lines: which meeting it was and how many bullets went under each section. Do not paste the notes into the chat; they are in the pane. "
-        "\n\nWHEN HE ASKS FOR HIS UPDATE (the pane's ✍️ button sends 'Write my update: what I did since <date>'): this is his own async standup update, the kind he posts in the " + CHANNEL + " Slack thread when the team skips the meeting. "
+        "\n\nWHEN HE ASKS FOR HIS UPDATE FOR SLACK (the pane's ✍️ 'Write my updates in <channel>' button sends 'Write my updates in <channel>: what I did since <date>'; older messages say 'Write my update: what I did since <date>'): this is his own async standup update, the kind he posts in the " + CHANNEL + " Slack thread when the team skips the meeting. "
         "1) Run `python3 " + os.path.join(ROOT, 'meetnotes.py') + " did <that date>`: it lists his Claude memory notes changed since then (triage sweeps, bugs, specs, runs) and his " + WORK + " pull requests. Read the notes that look like real work. "
         "If a Slack search tool is available, find his own latest update in " + CHANNEL + " (from him, " + ' / '.join(MINE_AREAS) + " headings) only to see what he already reported: skip anything he already said unless it moved forward. Never send, post or draft anything in Slack. "
         "2) Write it under '## " + MINE + "' in the notes file for the date the pane shows (replace that section's old text; the other sections stay untouched). The shape is exactly his, plain text, no bold, no emoji, no links, no ticket numbers:\n"
@@ -158,6 +159,12 @@ def rules():
         "Leave out an area with nothing real in it. Never make work up: every bullet must come from the notes, PRs or tickets you read. "
         + (("Team news to include until his own " + CHANNEL + " update has said it: " + NEWS + " ") if NEWS else "") +
         "3) Reply with one short line (for example 'Your update is in the pane. 7 bullets since Thu, Dec 10.'). Do not paste the update into the chat; he copies it from the pane. "
+        "\n\nWHEN HE ASKS FOR HIS UPDATES IN THE MEETING NOTES (the pane's 📝 button sends 'Write my updates in the Cozeeclaw meeting notes: what I did since <date>'; Cory's Jam 437d9781, 21 Dec 2026): "
+        "this is NOT the Slack update. Gather his work exactly as in step 1 above (`meetnotes.py did <that date>`, the notes that look like real work, his PRs). "
+        "Then add it to the notes file for the date the pane shows, under the standing area sections (" + ', '.join(SECTIONS) + "): put each item under the section whose area it belongs to "
+        "(his update areas " + ', '.join(MINE_AREAS) + " map onto those sections by name). One short bullet each, about 4 to 9 plain words, each ending with [my update]. "
+        "Re-read the file right before editing; keep every line already there; skip an item already in the section; leave the '## " + MINE + "' section untouched; add nothing to an area with no real work. "
+        "Never make work up. Reply with one short line (for example 'Added 6 of your updates to the Tue, Dec 22 notes.'). "
     )
 
 
