@@ -1,8 +1,8 @@
 """Release sign-off alarm (Tokyo world, 11 Dec 2026).
 
 On a release day a bot posts a "sign-off window is open" message in a Slack channel, and replies in its thread once the
-approver signs ("<approver> approved the release" / "<approver> blocked the release"). While today's window is open
-and nobody has signed, Goku charges a Spirit Bomb on the street (signoff.js); clicking him opens the sign-off page.
+approver signs ("<approver> approved the release" / "<approver> blocked the release"). While today's window is open,
+at least one other person has signed (17 Dec) and the approver has not, Goku charges a Spirit Bomb on the street (signoff.js); clicking him opens the sign-off page.
 
 Everything specific to one team (page URL, channel, bot phrases, approver) lives in data/signoff-config.json, which
 stays on this Mac (data/ is gitignored). Without that file the alarm is off. Keys:
@@ -18,11 +18,12 @@ HOURS = (6, 18)             # local hours to look in
 # Read the channel itself, never Slack search: search indexes new messages late (15 Dec 2026 the 10:25 window message
 # was not in search results at 10:34, 10:44 or 10:54, so Goku never came). Channel history is live.
 TOOLS = ['mcp__claude_ai_Slack__slack_read_channel', 'mcp__claude_ai_Slack__slack_read_thread']
-PROMPT = """Read Slack channel #{channel_name} with slack_read_channel (channel_id {channel_id}, oldest "{oldest}", limit 100, response_format "detailed"). Do NOT use search. Find the newest message whose text contains '{open_phrase}' (posted by a bot). If there is none, reply exactly {{"title": null, "ts": null, "cory": null}} and stop.
+PROMPT = """Read Slack channel #{channel_name} with slack_read_channel (channel_id {channel_id}, oldest "{oldest}", limit 100, response_format "detailed"). Do NOT use search. Find the newest message whose text contains '{open_phrase}' (posted by a bot). If there is none, reply exactly {{"title": null, "ts": null, "cory": null, "others": []}} and stop.
 Otherwise read its thread with slack_read_thread (channel_id {channel_id}, message_ts = that message's "Message TS", response_format "concise").
 Reply with ONLY one line of JSON and nothing else:
-{{"title": "<the message text before the first colon, e.g. Release Thursday, Dec 10>", "ts": "<message ts>", "cory": "approved" | "blocked" | null}}
-"cory" is "approved" if a thread reply says "{approver} approved the release", "blocked" if one says "{approver} blocked", else null."""
+{{"title": "<the message text before the first colon, e.g. Release Thursday, Dec 10>", "ts": "<message ts>", "cory": "approved" | "blocked" | null, "others": ["<Name>", ...]}}
+"cory" is "approved" if a thread reply says "{approver} approved the release", "blocked" if one says "{approver} blocked", else null.
+"others" lists, oldest first, every OTHER person (not {approver}) whose thread reply says "<Name> approved the release" or "<Name> blocked the release"; [] if none."""
 
 _cfg = {}
 
@@ -61,7 +62,7 @@ def check():
         claude = shutil.which('claude') or '/opt/homebrew/bin/claude'
         p = subprocess.run([claude, '-p', '--model', 'haiku', '--allowedTools', *TOOLS, '--', prompt], cwd=_run_dir,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
-        m = re.findall(r'\{[^{}]*"title"[^{}]*\}', p.stdout or '')
+        m = re.findall(r'\{[^{}]*"title"[^{}]*\}', (p.stdout or '').replace('\n', ' '))
         if not m:
             _state.update(ok=False, error=(p.stdout or p.stderr or '')[-300:], checked=time.time())
             return _save()
@@ -69,9 +70,13 @@ def check():
         day, label = _today()
         is_today = str(got.get('title') or '').strip().endswith(label)
         cory = got.get('cory') if got.get('cory') in ('approved', 'blocked') else None
+        others = [str(n).strip() for n in (got.get('others') or []) if str(n).strip()] if is_today else []
         _state.clear()
-        _state.update(ok=True, day=day, title=got.get('title'), ts=got.get('ts'), open=is_today,
-                      signed=bool(is_today and cory), decision=cory if is_today else None, checked=time.time())
+        # Goku only comes once someone else has signed (Cory, 17 Dec: "at least one person signs off first"), so 'open'
+        # = window open AND another sign-off in; 'window' = the bot's window message alone.
+        _state.update(ok=True, day=day, title=got.get('title'), ts=got.get('ts'), window=is_today, others=others,
+                      open=bool(is_today and others), signed=bool(is_today and cory),
+                      decision=cory if is_today else None, checked=time.time())
         _save()
     except Exception as e:
         _state.update(ok=False, error=str(e)[-300:], checked=time.time())
@@ -99,7 +104,7 @@ def status():
     day, _ = _today()
     s = dict(_state)
     if s.get('day') != day:                                  # yesterday's answer says nothing about today
-        s.update(open=False, signed=False, decision=None)
+        s.update(open=False, window=False, others=[], signed=False, decision=None)
     s['url'] = (_config() or {}).get('url')
     s['approver'] = _cfg.get('approver') or ''
     s['configured'] = bool(_config())

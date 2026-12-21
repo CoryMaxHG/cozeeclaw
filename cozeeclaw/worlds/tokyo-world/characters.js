@@ -138,6 +138,7 @@ window.ANIME = (function () {
     kick: { aL: 50, aR: -40, lL: 6, lR: -78 },          // front leg kicked out
     jump: { aL: 160, aR: -160, lL: 28, lR: -28 },       // arms up, legs tucked
     flex: { aL: 128, aR: -128, lL: 12, lR: -12 },       // arms out in a V (power up)
+    genki: { aL: 145, aR: -145, lL: 7, lR: -7 },        // both hands up beside the head (straighter hides them behind the big head): giving Goku their energy for the sign-off Spirit Bomb (Jam 341deadc)
   };
   const POSE_NAMES = Object.keys(POSES);
 

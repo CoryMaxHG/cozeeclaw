@@ -358,6 +358,23 @@
     if (waiting > asked && askMore) { const n = waiting; setTimeout(() => askMore(n), 0); } if (askMore || waiting < asked) asked = waiting;
     const list = []; roster.forEach(r => { const cs = byChar[r.key] || []; if (cs.length) cs.forEach(c => list.push({ key: c.id, r, c })); else if (isUsagi(r)) list.push({ key: 'idle|' + r.key, r, c: null }); });      // only characters with something to do are out (Cory, Jam c5c9d151): a chat or a Terminal window; the rest of the cast waits off-street (Usagi always stays)
     const onStreet = new Set(roster.map(idOf).concat([...BAN])); TERMS.forEach(w => list.push({ key: 'term|' + w.id, r: termChar(w, onStreet), c: null, term: w }));
+    /* Cory, 18 Dec 2026: "only characters on screen if they're doing something, keep it to six, if they're not doing anything [take them off] now".
+       Out = a chat that is working, or a Terminal window that is working / still going / waiting on a run. Idle and done ones leave (see Jam 6e19d140 below for needs-you and the never-empty street).
+       At most 6: whoever is already out keeps their spot, then the list order. */
+    const BUSY_MAX = 6, busy = it => it.term ? (it.term.state === 'working' || it.term.verdict === 'working' || termHolds(it.term)) : !!(it.c && /^(working|writing|running)$/.test(it.c.state));
+    /* Jam 6e19d140 (Cory, 18 Dec 2026): "I can't see any of the characters, they're all here ... fix that". Busy-only left the street EMPTY whenever nothing was working,
+       and hid a window that was waiting on him. Now: one that needs you is out too (right after the working ones), and when nobody is working or waiting,
+       up to 6 resting ones stroll so the street is never empty. Still at most 6; whoever is already out keeps their spot. */
+    const needs = it => it.term ? termNeeds(it.term) : !!(it.c && UI.waitNew(it.c)), was = it => !!(slots[it.key] && !slots[it.key].gone);
+    /* Jam 80b7c798 (Cory, 18 Dec 2026): "I have six [Terminal windows] open ... I only see three, I should see six, one for each terminal or job".
+       Every open Terminal window is out, whatever its state (working, idle, done, a plain shell); chats fill what is left of the 6, working before needs-you.
+       More than 6 windows open = one character per window anyway. */
+    const stay = g => g.filter(was).concat(g.filter(it => !was(it))), wins = list.filter(it => it.term), cl = list.filter(it => !it.term);
+    const work = cl.filter(busy), ask = cl.filter(it => !busy(it) && needs(it));
+    const keep = (wins.length || work.length || ask.length ? stay(wins).concat(stay(work), stay(ask)) : stay(list)).slice(0, Math.max(BUSY_MAX, wins.length)), kk = new Set(keep.map(it => it.key));      // windows, then working chats, then needs-you
+    const restN = new Set(list.filter(it => !kk.has(it.key)).map(it => it.term ? 'term|' + it.term.id : it.r.key)).size;
+    list.length = 0; keep.forEach(it => list.push(it));
+    { const h = $('hint'), t = 'Click a character to start a chat · right-click a chat for more' + (restN ? ` · ${restN} chats resting off the street until they're working` : ''); if (h && h.textContent !== t) h.textContent = t; }
     const chatOn = B.classList.contains('chat-on'), panel = document.querySelector('aside.chat, .chat'), pr = chatOn && panel ? panel.getBoundingClientRect().right : 0; bL = Math.max(50, pr + 50); bR = Math.max(bL + 200, W - 50);
     const base = Math.max(100, Math.min(170, H * .185));
     list.forEach((it, k) => { let o = slots[it.key];
@@ -404,6 +421,12 @@
   function label(x, y, top, sub, col, hot) { ctx.save(); ctx.font = '700 13px system-ui, -apple-system, sans-serif'; const w1 = ctx.measureText(top).width; ctx.font = '600 10.5px system-ui, -apple-system, sans-serif'; const w2 = sub ? ctx.measureText(sub).width : 0, w = Math.max(w1, w2) + 20, h = sub ? 36 : 22;
     const LT = PAINTED ? !NIGHTP.has(PAINTED) : SC() && SC().light; ctx.fillStyle = LT ? (hot ? '#fffaf0fa' : '#fff6e6e6') : hot ? '#1e1640f2' : '#120d26d9'; ctx.strokeStyle = LT ? (hot ? '#4a2c1a' : '#4a2c1a88') : hexA(col, hot ? .95 : .55); ctx.lineWidth = 1.4; ctx.shadowColor = col; ctx.shadowBlur = hot ? 14 : 6; rr(ctx, x - w / 2, y, w, h, 9); ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
     ctx.textAlign = 'center'; ctx.fillStyle = LT ? '#3a2214' : '#fff'; ctx.font = '700 13px system-ui, -apple-system, sans-serif'; ctx.fillText(top, x, y + 14.5); if (sub) { ctx.fillStyle = LT ? '#8a5a34' : '#b9a8ff'; ctx.font = '600 10.5px system-ui, -apple-system, sans-serif'; ctx.fillText(sub, x, y + 29); } ctx.restore(); return { x: x - w / 2, y, w, h }; }
+  /* Cory's Jam 6edda375 (21 Dec 2026): "fix this now, high priority" / ASAP -> that character wears a glowing aura until the task is done.
+     Same words as terminals.py _URGENT (Terminal windows come back with w.urgent); in-app chats read his own messages here. */
+  const URGENT = /\b(asap|urgent|urgently|high[- ]?pri(ority)?|top[- ]?priority|highest priority)\b|\b(do|fix|implement|ship|handle|build|make|check|look at|get|finish|run|add|change|update|send|start)\s+(this|it|that|these|them)(\s+\w+)?\s+(right\s+)?(now|immediately)\b|\bnow!/i, PRI = '#ff3b6b';
+  function urgentOf(o) { const T = o.term, c = o.c; if (T) return !!T.urgent && !termDone(T);
+    if (!c || !c.msgs || c.state === 'done') return false; const n = c.msgs.length; if (o.priN !== n) { o.priN = n; o.pri = c.msgs.some(m => m && m[0] === 1 && URGENT.test(String(m[1] || ''))); } return o.pri; }
+  window.TK_URGENT = URGENT;      // for headless checks
   const clip = (s, n) => (s = String(s || '')).length > n ? s.slice(0, n - 1) + '…' : s;
 
   const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3), arc = x => Math.sin(Math.max(0, Math.min(1, x)) * Math.PI);
@@ -439,6 +462,7 @@
     const c = o.c, needs = c && UI.waitNew(c), r = needs ? A.powerOf(o.r) : o.r, sp = sprite(r), hot = hover && hover.slot === o; think(o, dt);
     const sGoal = o.gone ? 0 : 1; o.s += (sGoal - o.s) * Math.min(1, dt * 6); o.lift += ((hot ? 1 : 0) - o.lift) * Math.min(1, dt * 10); if (o.pop) o.pop = Math.max(0, o.pop - dt * .9);
     const T = o.term, st = T ? (T.state === 'working' ? 'working' : 'idle') : c ? c.state : 'idle', work = st === 'working', wait = T ? termNeeds(T) : c && UI.waitNew(c), hold = T && termHolds(T), fresh = T ? termDone(T) && !work : c && st === 'done' && !c.seen, walking = o.mode === 'walk';
+    const pri = urgentOf(o), pk = .75 + Math.sin(t * 5 + o.seed) * .25;      // high priority: a pulsing glow all around them
     const depth = 1, h = o.base * depth * o.s * (1 + o.lift * .06 + Math.sin(o.pop * Math.PI * 3) * o.pop * .14), w = h * 136 / 188, x = o.x + nearOff + (T && wait ? Math.sin(t * 41 + o.seed) * h * .025 : 0), feet = feetY(o.d);      // feet on the scene's walking plane (feetY / GROUND)
     let bob = walking ? -Math.abs(Math.sin(o.ph * Math.PI / 2)) * h * .04 : Math.sin(t * 2.2 + o.seed) * h * .006; if (work) bob = -Math.abs(Math.sin(t * 8 + o.seed)) * h * .025; if (wait) bob = T ? -Math.abs(Math.sin(t * 9 + o.seed)) * h * .26 : -Math.abs(Math.sin(t * 4.5 + o.seed)) * h * .09;      // a Terminal that needs Cory jumps up and down like crazy bob -= Math.sin(o.hop * Math.PI) * h * .18;
     const alt = o.alt || 0, flying = alt > .5; if (flying) bob = Math.sin(t * 2.4 + o.seed) * h * .05;
@@ -446,7 +470,8 @@
     const y0 = feet - h + bob - o.lift * 4 - alt; o.feet = feet;
     o.rect = { x: x - w * .38, y: y0 + h * .02, w: w * .76, h: h * .96 }; o.head = [x, y0 + h * .32];
     if (h < 2) return;
-    const frame = flying ? (o.blink < 0 ? 'blink' : 'stand') : walking ? ['a', 'stand', 'b', 'stand'][Math.floor(o.ph) % 4] : o.blink < 0 ? 'blink' : 'stand', face = o.mv && o.mv.f1 ? (o.mv.t / o.mv.dur < window.TK_MOVES.TP.gone ? o.mv.f0 : o.mv.f1) : walking ? o.dir : (hot || wait) && !o.ar ? 1 : o.dir, PO = o.mv && window.TK_MOVES ? poseAt(o.mv.kind, o.mv.t / (o.mv.dur || window.TK_MOVES.DUR), h, o.mv) : null, spA = PO && o.mv.armed && !r.img ? sprite(Object.assign({}, r, { armed: true, key: r.key + '#armed' })) : sp, im = (PO && spA[PO.f] && spA[PO.f].complete && spA[PO.f].naturalWidth ? spA[PO.f] : sp[frame]);
+    const up = RALLY.on && !flying && !walking && !o.mv && o.ar && o.ar.role === 'rally', frame = flying ? (o.blink < 0 ? 'blink' : 'stand') : walking ? ['a', 'stand', 'b', 'stand'][Math.floor(o.ph) % 4] : up && sp.genki ? 'genki' : o.blink < 0 ? 'blink' : 'stand', face = o.mv && o.mv.f1 ? (o.mv.t / o.mv.dur < window.TK_MOVES.TP.gone ? o.mv.f0 : o.mv.f1) : walking ? o.dir : (hot || wait) && !o.ar ? 1 : o.dir, PO = o.mv && window.TK_MOVES ? poseAt(o.mv.kind, o.mv.t / (o.mv.dur || window.TK_MOVES.DUR), h, o.mv) : null, spA = PO && o.mv.armed && !r.img ? sprite(Object.assign({}, r, { armed: true, key: r.key + '#armed' })) : sp, im = (PO && spA[PO.f] && spA[PO.f].complete && spA[PO.f].naturalWidth ? spA[PO.f] : sp[frame]);
+    if (up) RALLY.hands.push([x, y0 + h * .06]);      // hands up for Goku: the Spirit Bomb's energy streams from here (signoff.js)
     /* aura: a soft glow; roaring while working, a burst when it has just finished */
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const ak = work ? .55 + Math.sin(t * 9 + o.seed) * .15 : fresh ? .38 : wait ? .3 : hot ? .3 : .08; const ag = ctx.createRadialGradient(x, feet - h * .45, h * .05, x, feet - h * .45, h * .7); ag.addColorStop(0, hexA(r.aura || '#ff4fd8', ak)); ag.addColorStop(1, hexA(r.aura || '#ff4fd8', 0)); ctx.fillStyle = ag; ctx.fillRect(x - h, feet - h * 1.25, h * 2, h * 1.35);
     if (work) for (let k = 0; k < 7; k++) { const ph = (t * .9 + k / 7 + o.seed) % 1, px = x + Math.sin(k * 2.3 + o.seed + t * 2) * w * .45, py = feet - ph * h * 1.05; ctx.fillStyle = hexA(r.aura || '#ff4fd8', (1 - ph) * .8); ctx.beginPath(); ctx.ellipse(px, py, 1.6, 5, 0, 0, Math.PI * 2); ctx.fill(); }
@@ -454,6 +479,9 @@
       const big = ctx.createRadialGradient(x, feet - h * .45, h * .1, x, feet - h * .45, h * 1.05); big.addColorStop(0, hexA(ac, .5 + Math.sin(t * 14) * .12)); big.addColorStop(1, hexA(ac, 0)); ctx.fillStyle = big; ctx.fillRect(x - h * 1.2, feet - h * 1.6, h * 2.4, h * 1.8);
       for (let k = 0; k < 9; k++) { const ph = (t * 1.6 + k / 9 + o.seed) % 1, ang = k / 9 * Math.PI * 2 + t; ctx.strokeStyle = hexA(ac, (1 - ph) * .9); ctx.lineWidth = 2.2; ctx.beginPath(); const bx = x + Math.cos(ang) * w * .5, by = feet - h * .1 - ph * h * 1.1; ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(ang) * 4, by - h * .12); ctx.stroke(); }
       if (Math.floor(t * 12 + o.seed) % 3 === 0) for (let k = 0; k < 2; k++) { ctx.strokeStyle = k ? '#ffffff' : ac; ctx.lineWidth = k ? 1.2 : 3; ctx.beginPath(); let lx = x + (Math.sin(t * 37 + o.seed) * w * .7), ly = feet - h * 1.05; ctx.moveTo(lx, ly); for (let j = 0; j < 5; j++) { lx += (Math.sin(t * 91 + j * 7 + o.seed) * h * .12); ly += h * .17; ctx.lineTo(lx, ly); } ctx.stroke(); } }
+    if (pri) { if (window.TK_LIGHTBG) ctx.globalCompositeOperation = 'source-over'; const pg = ctx.createRadialGradient(x, feet - h * .5, h * .15, x, feet - h * .5, h * .85); pg.addColorStop(0, hexA(PRI, .7 * pk)); pg.addColorStop(.55, hexA(PRI, .38 * pk)); pg.addColorStop(1, hexA(PRI, 0)); ctx.fillStyle = pg; ctx.fillRect(x - h, feet - h * 1.4, h * 2, h * 1.5);
+      for (let k = 0; k < 10; k++) { const ph = (t * .7 + k / 10 + o.seed) % 1, ang = k / 10 * Math.PI * 2 + t * .6, px = x + Math.cos(ang) * w * (.45 + ph * .15), py = feet - h * .05 - ph * h * 1.05; ctx.fillStyle = hexA(k % 3 ? PRI : '#ffffff', (1 - ph) * .85); ctx.beginPath(); ctx.arc(px, py, 2.4 + (1 - ph) * 2.2, 0, Math.PI * 2); ctx.fill(); }
+      ctx.globalCompositeOperation = 'lighter'; }
     if (o.pop > 0) { const R = (1 - o.pop) * h * 1.1; ctx.strokeStyle = hexA(r.aura || '#ff4fd8', o.pop); ctx.lineWidth = 4 * o.pop + 1; ctx.beginPath(); ctx.ellipse(x, feet - h * .45, R, R * .9, 0, 0, Math.PI * 2); ctx.stroke(); }
     ctx.restore();
     /* the shadow (smaller in the air) and the wet reflection */
@@ -463,14 +491,14 @@
       for (let k = 0; k < (moving ? 5 : 2); k++) { const len = (moving ? h * 1.4 : h * .4) * (1 - k * .15), yy = y0 + h * (.35 + k * .12), gr = ctx.createLinearGradient(x, 0, x - face * len, 0); gr.addColorStop(0, hexA(ax, .5 - k * .07)); gr.addColorStop(1, hexA(ax, 0)); ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(x - face * len / 2, yy, len / 2, h * .05, 0, 0, Math.PI * 2); ctx.fill(); }
       ctx.restore(); }
     if (im && im.complete && im.naturalWidth) { ctx.save(); ctx.translate(x, 0); ctx.scale(face, 1); if (flying && o.mode === 'fly') { ctx.translate(0, y0 + h * .5); ctx.rotate(.16); ctx.translate(0, -(y0 + h * .5)); } if (PO) { ctx.translate(PO.lx, -PO.jy); ctx.translate(0, feet); ctx.rotate(PO.lean); ctx.scale(1 / Math.sqrt(PO.sq), PO.sq); ctx.translate(0, -feet); } const pic = lit(im), wet = !PAINTED || SHINY.has(PAINTED); if (PO && PO.al < 1) ctx.globalAlpha = Math.max(0, PO.al); ctx.save(); ctx.globalAlpha *= flying ? .05 : PAINTED ? .1 : .14; ctx.translate(0, feet + 1); ctx.scale(1, -.4); const px = im === spA[PO && PO.f] && spA !== sp ? w * A.PAD / 136 : 0, py = px ? h * A.PAD / 188 : 0;      // armed frames carry PAD of extra room on each side; the reflection only on wet streets and shiny floors
-      if (wet) ctx.drawImage(pic, -w / 2 - px, -h - py, w + 2 * px, h + 2 * py); ctx.restore(); ctx.drawImage(pic, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.restore(); }
+      if (wet) ctx.drawImage(pic, -w / 2 - px, -h - py, w + 2 * px, h + 2 * py); ctx.restore(); if (pri) { ctx.save(); ctx.shadowColor = hexA(PRI, pk); ctx.shadowBlur = Math.max(16, h * .2); for (let k = 0; k < 3; k++) ctx.drawImage(pic, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.shadowBlur = Math.max(6, h * .06); ctx.shadowColor = hexA('#ffffff', .9 * pk); ctx.drawImage(pic, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.restore(); } ctx.drawImage(pic, -w / 2 - px, y0 - py, w + 2 * px, h + 2 * py); ctx.restore(); }
     /* special move every 5 seconds (moves.js; Cory, 10 Dec 2026), each on their own clock so they take turns */
     const MV = window.TK_MOVES; if (o.say) { o.say.t += dt; if (o.say.t > 1.9) o.say = null; else if (o.say.t > 0 && !o.say.hopped) { o.say.hopped = true; if (o.hop <= 0) o.hop = 1; } }
     if (MV && !o.gone && o.s > .9) { TURN.seen.push(o);      // one hero at a time (Cory, 11 Dec 2026): TURN picks whose move it is; the rest answer with their catchphrase
       if (o.go) { o.go = false; if (!o.mv && (!hot || o.ar)) { const m = o.goMove || MV.of(r); o.goMove = null; o.mv = { t: 0, name: m.name, kind: m.kind, col: m.col || r.aura || '#ffd23e', dur: MV.durOf ? MV.durOf(m.kind) : MV.DUR, armed: !!m.armed, fx: m.fx, rps: m.rps || null }; o.say = null; if (o.mode === 'walk') { o.mode = 'idle'; o.timer = 1.6; }
           if (m.kind === 'teleport' && !o.alt) { const span = bR - bL, mid = (bL + bR) / 2, [gl, gr] = lane(o.d, o.base * .16); let tg = bL + bR - o.x; if (Math.abs(tg - o.x) < span * .35) tg = o.x < mid ? bR - span * .12 : bL + span * .12; const opp = o.ar && o.ar.opp; if (opp) tg = opp.x + (opp.x >= o.x ? 1 : -1) * o.base * .9; tg = Math.max(gl, Math.min(gr, tg));      // in the ring he pops up right behind the other fighter      // Instant Transmission to the other side of the screen (Cory, 16 Dec 2026)
             o.mv.D = tg - o.x; o.mv.f0 = face; o.mv.f1 = o.mv.D > 0 ? -1 : 1; } } }
-      if (o.mv) { o.mv.t += dt * (o.ar && o.ar.role === 'fight' ? AR_SLOW : 1); const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) { if (o.mv.D != null) { o.x += o.mv.D; o.tx = o.x; o.dir = o.mv.f1; o.mode = 'idle'; o.timer = Math.max(o.timer || 0, 2); } o.mv = null; } else { const P2 = poseAt(o.mv.kind, p, h, o.mv), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet, o.mv.D != null ? x + o.mv.D : null]); if (p < .8) bubble(x + (o.mv.kind === 'teleport' ? face * P2.lx : 0), y0 - 6 - (o.mv.kind === 'teleport' ? P2.jy : 0), o.mv.name, '#ffffff', '#3a2214', 12); } } }
+      if (o.mv) { o.mv.t += dt * (o.ar && o.ar.role === 'fight' ? AR_SLOW : 1); const p = o.mv.t / (o.mv.dur || MV.DUR); if (p >= 1) { if (o.mv.D != null) { o.x += o.mv.D; o.tx = o.x; o.dir = o.mv.f1; o.mode = 'idle'; o.timer = Math.max(o.timer || 0, 2); } o.mv = null; } else { const P2 = poseAt(o.mv.kind, p, h, o.mv), up = P2.f === 'raise' || P2.f === 'jump'; MV.draw(ctx, o.mv.fx || o.mv.kind, o.mv.col, p, [x + face * (w * (P2.f === 'thrust' || P2.f === 'punch' ? .5 : .34) + P2.lx), (up ? y0 + h * .12 : y0 + h * .56) - P2.jy], face, h, W, t, [x, feet, o.mv.D != null ? x + o.mv.D : null]); if (p < (o.mv.rps ? .97 : .8)) bubble(x + (o.mv.kind === 'teleport' ? face * P2.lx : 0), y0 - 6 - (o.mv.kind === 'teleport' ? P2.jy : 0), o.mv.name, o.mv.rps ? '#fff6d6' : '#ffffff', '#3a2214', o.mv.rps ? 17 : 12); } } }
     if (o.ar && o.badge) { const by = y0 + h * .02 - (PO ? PO.jy : 0), bxx = x - w * .46 + (o.mv && o.mv.kind === 'teleport' && PO ? face * PO.lx : 0); /* top-left of the head: clear of the move name and the needs-you bubble */ ctx.save(); ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = '#4a2c1a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(bxx, by, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.font = '20px system-ui, -apple-system, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(RPS[o.badge], bxx, by + 1); ctx.restore(); }      // ✊ ✋ ✌️
     if (o.ko > 0) { ctx.save(); ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; for (let k = 0; k < 3; k++) { const a = t * 6 + k * 2.09; ctx.globalAlpha = Math.min(1, o.ko * 2); ctx.fillText('💫', x + Math.cos(a) * w * .38, y0 + h * .1 + Math.sin(a) * h * .06); } ctx.restore(); }
     /* what it is doing */
@@ -483,8 +511,8 @@
     else if (fresh) { bubble(hx, hy, T ? '✓ Can close' : '✓ ready', '#4dff88', '#06240f', 11); for (let k = 0; k < 4; k++) { const a = t * 2 + k * 1.57; ctx.fillStyle = hexA('#fff6a0', .6 + Math.sin(t * 6 + k) * .4); ctx.font = '11px sans-serif'; ctx.fillText('✦', x + Math.cos(a) * w * .55, y0 + h * .35 + Math.sin(a) * h * .22); } }
     /* the name tag: one short line; who they are shows on hover */
     if (o.s > .5 && T && !(hot || fresh || wait || work || hold)) o.tag = null;
-    else if (o.s > .5 && T) o.tag = label(x, feet + 5 - alt, clip(T.title, 20), hot || fresh || wait || hold ? termSub(T) : null, fresh ? '#4dff88' : wait ? '#ff3b4e' : hold ? '#b9a8ff' : r.aura || '#ff4fd8', hot);
-    else if (o.s > .5) o.tag = label(x, feet + 5 - alt, c ? clip(chatName(c, r), 16) : r.name, wait ? r.form + ' · needs you' : hot ? (c ? r.name + ' · ' + r.anime : r.anime + ' · click to chat') : null, r.aura || '#ff4fd8', hot); }
+    else if (o.s > .5 && T) o.tag = label(x, feet + 5 - alt, clip(T.title, 20), hot || fresh || wait || hold ? (pri && !fresh ? '🔥 High priority · ' : '') + termSub(T) : null, fresh ? '#4dff88' : wait ? '#ff3b4e' : hold ? '#b9a8ff' : r.aura || '#ff4fd8', hot);
+    else if (o.s > .5) o.tag = label(x, feet + 5 - alt, c ? clip(chatName(c, r), 16) : r.name, wait ? r.form + ' · needs you' : hot ? (pri ? '🔥 High priority · ' : '') + (c ? r.name + ' · ' + r.anime : r.anime + ' · click to chat') : null, r.aura || '#ff4fd8', hot); }
 
   function drawCard(i, x, y, w, col, hot, title, onWall) { const h = w * 10 / 16, im = thumb(i); cards[i] = { x, y, w, h };
     ctx.save(); if (onWall) { ctx.fillStyle = '#0b0a14'; ctx.fillRect(x + w * .2, y + h, 5, 18); ctx.fillRect(x + w * .8 - 5, y + h, 5, 18); }
@@ -503,7 +531,7 @@
      and then come back in. The matches should be really short: a random rock, paper, scissors, but with their special moves."
      A match is one throw each (TK_MOVES.rps: rock = the signature move, paper and scissors = two more of their moves); a draw throws again.
      The winner steps out to the edge of the ring and comes back in; the loser joins the crowd and whoever has waited longest steps in. */
-  const AR_SLOW = .5;      /* Jam 44822a2a: slow the fight down (same one throw per match): ring moves play at half speed and every beat holds longer */
+  const AR_SLOW = .38;      /* 17 Dec 2026: ultimates, slower again so the name can be read */      /* Jam 44822a2a: slow the fight down (same one throw per match): ring moves play at half speed and every beat holds longer */
   const RPS = { rock: '✊', paper: '✋', scissors: '✌️' }, BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' }, THROWS = ['rock', 'paper', 'scissors'];
   const AR = window.TK_ARENA = { on: false, phase: 'off', t: 0, a: null, b: null, sideA: -1, round: 0, last: {}, spot: {}, crowdKey: '', msg: null, cx: 0, d: .5, gap: 0, base: 120, winner: null, loser: null, outT: 0, results: [], force: null, score: {}, dr: 0, rw: null, win: null };
   /* Jam 701b48e4 (Cory, 17 Dec 2026): "best two out of three, not just best of one, they have to win twice". AR.score counts round wins per fighter key for this matchup;
@@ -522,7 +550,39 @@
   function arenaOff() { Object.keys(slots).forEach(k => { const o = slots[k]; o.ar = null; o.badge = null; o.ko = 0; if (o.mode === 'walk') o.mode = 'idle'; }); Object.assign(AR, { on: false, phase: 'off', a: null, b: null, msg: null, vs: null, win: null, score: {}, dr: 0, rw: null, crowdKey: '' }); }
   function longestWaiting(L, not) { return L.filter(o => !not.includes(o)).sort((x, y) => (AR.last[x.key] ?? -1) - (AR.last[y.key] ?? -1) || (x.key < y.key ? -1 : 1))[0] || null; }
   function setPhase(ph) { AR.phase = ph; AR.t = 0; }
+  /* Jam 341deadc (Cory, 18 Dec 2026): "a button to have them do this fight, and another button to say they're just walking around".
+     MODE.v 'fight' = the ring above; 'walk' = no ring and no special moves, everyone just strolls. Saved in localStorage 'tokyo-mode'.
+     Same Jam: "when it's ready for sign-off and Goku does the Genki Dama, I want everyone circling Goku with their hands raised up" —
+     while signoff.js has the Spirit Bomb up (rise/charge/hold, and while he says thank you), the ring stops and every other character
+     walks to a spot on an oval around Goku (TK_SBSPOT = his spot mid-ground), faces him and holds the 'raise' pose; their raised hands
+     (RALLY.hands) are where the spirit energy streams from. */
+  const MODE = window.TK_MODE = { v: localStorage.getItem('tokyo-mode') === 'walk' ? 'walk' : 'fight' };
+  const RALLY = window.TK_RALLY = { on: false, key: '', at: {}, hands: [] };
+  const isGokuR = r => !!r && r.name === 'Goku' && r.anime === 'Dragon Ball';
+  window.TK_SBSPOT = () => { const [l, r] = lane(.5, 0); return { x: (l + r) / 2 + nearOff, y: feetY(.5) }; };
+  function rally() { const S = window.TK_SB && window.TK_SB.state, ph = S ? S.phase : 'off'; RALLY.hands = [];
+    const on = ph === 'rise' || ph === 'charge' || ph === 'hold' || (ph === 'toss' && S.thrown && !S.thrown.blocked && S.t < 2.4);
+    if (!on) { if (RALLY.on) { RALLY.on = false; RALLY.key = ''; RALLY.at = {}; order.forEach(o => { if (o.ar && o.ar.role === 'rally') { o.ar = null; if (o.mode === 'walk') o.mode = 'idle'; } }); } return false; }
+    if (AR.on) arenaOff(); RALLY.on = true;
+    const L = order.filter(o => !o.gone && o.s > .5 && o.r && !isGokuR(o.r)); order.forEach(o => { if (!L.includes(o) && o.ar) o.ar = null; });
+    const [l0, r0] = lane(.5, 0), cx = (l0 + r0) / 2, key = L.map(o => o.key).sort().join(',') + '|' + Math.round(W) + 'x' + Math.round(H) + '|' + Math.round(cx);
+    if (key !== RALLY.key && L.length) { RALLY.key = key; RALLY.at = {};
+      /* an oval round Goku, open at the back: the bomb hangs over him there and would hide anyone standing behind it (it is drawn last).
+         Front half reaches .42 of the ground toward the viewer, back half .26 away. Spots are even along the open arc; the oval widens until everyone fits. */
+      const n = L.length, base = L[0].base, cw = base * 136 / 188, rF = .42, rB = .26, R = window.TK_SB && window.TK_SB.radius ? window.TK_SB.radius(W, H, feetY(.5)) : Math.min(H * .42, W * .3);
+      const maxA = Math.max(cw * 1.8, Math.min(cx - bL, bR - cx) - cw * .45), rdOf = th => Math.sin(th) >= 0 ? rF : rB;
+      const arc = a => { const gap = Math.min(.95, (R + cw * .2) / a), t0 = -Math.acos(gap), t1 = Math.PI + Math.acos(gap);      // from just right of the bomb, round the right side, the front and the left side, to just left of it (back = -π/2)
+        const pts = []; for (let i = 0; i <= 96; i++) { const th = t0 + (t1 - t0) * i / 96; pts.push([th, cx + a * Math.cos(th), feetY(.5 + rdOf(th) * Math.sin(th))]); }
+        let len = 0; const acc = [0]; for (let i = 1; i < pts.length; i++) { len += Math.hypot(pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]); acc.push(len); } return { pts, acc, len }; };
+      let a = Math.max(cw * 1.8, R * .95), A0 = arc(a); while (a < maxA && A0.len < n * cw * 1.02) { a += 8; A0 = arc(a); }
+      const thAt = s => { const { pts, acc } = A0; let i = 1; while (i < acc.length - 1 && acc[i] < s) i++; const q = (s - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]); return pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * q; };
+      const ang = o => { let th = Math.atan2(o.d - .5, (o.x - cx) / a); if (th < A0.pts[0][0]) th += Math.PI * 2; return th; };      // walk to the nearest free spot round the circle, nobody crosses
+      L.slice().sort((p, q) => ang(p) - ang(q)).forEach((o, k) => { const th = thAt((k + .5) * A0.len / n), d = Math.max(0, Math.min(1, .5 + rdOf(th) * Math.sin(th))), [gl, gr] = lane(d, o.base * .16), x = Math.max(gl, Math.min(gr, cx + a * Math.cos(th)));
+        RALLY.at[o.key] = { x, d, face: x < cx ? 1 : -1, run: true, role: 'rally' }; }); }
+    L.forEach(o => { const g = RALLY.at[o.key]; if (g && o.ar !== g) { o.ar = g; o.badge = null; o.ko = 0; } });
+    return true; }
   function arena(dt) { const MV = window.TK_MOVES, L = order.filter(canFight);
+    if (rally()) return; if (MODE.v === 'walk') { if (AR.on) arenaOff(); return; }      // Jam 341deadc: the sign-off circle first, then 🚶 Walk around = no ring
     if (!MV || !MV.rps || L.length < 2) { if (AR.on) arenaOff(); return; }
     order.forEach(o => { if (!L.includes(o)) { o.ar = null; o.badge = null; } });
     AR.on = true; AR.t += dt; AR.base = L[0].base; AR.gap = AR.base * .95;
@@ -537,12 +597,14 @@
     const MVd = window.TK_MOVES;
     if (AR.phase === 'gather') { if ((there(a) && there(b)) || AR.t > 7) { if (AR.round) AR.msg = { txt: 'Again!', t: 0, dur: 1.1 }; else { AR.msg = null; AR.vs = { a, b, t: 0, dur: 2.9 }; } setPhase('ready'); } }
     else if (AR.phase === 'ready') { if (!AR.vs && AR.t > 1.3) throwNow(MVd, a, b, L); }
-    else if (AR.phase === 'round') { if ((AR.t > .9 && !a.mv && !b.mv) || AR.t > 10) result(a, b); }
+    else if (AR.phase === 'round') { [a, b].forEach(o => { const other = o === a ? b : a; if (o.wait && !other.go && !other.mv && AR.t > .6) { o.wait = false; o.go = true; } });
+      if ((AR.t > .9 && !a.mv && !b.mv && !a.go && !b.go && !a.wait && !b.wait) || AR.t > 24) { a.wait = b.wait = false; result(a, b); } }
     else if (AR.phase === 'result') { if (AR.t > (AR.winner ? 3.7 : AR.rw ? 2.6 : 1.9)) { if (!AR.winner) { const sa = AR.score[a.key] || 0, sb = AR.score[b.key] || 0, rw = AR.rw; a.badge = b.badge = null; AR.rw = null; setPhase('ready'); AR.msg = { txt: !rw ? 'Again!' : sa === WIN_AT - 1 && sb === WIN_AT - 1 ? 'Final round!' : 'Round ' + (sa + sb + 1) + '!', t: 0, dur: 1.2 }; } else next(L); } }
     else if (AR.phase === 'exit') { if (there(a) || AR.t > 5.5) { AR.outT += dt; if (AR.outT > 1 || AR.t > 6.5) { AR.winner = null; setPhase('gather'); } } } }      // …and comes back in
   function throwNow(MVd, a, b, L) { AR.vs = null; const pickT = () => THROWS[Math.floor(Math.random() * 3)], f = AR.force; let ta = f ? f[0] : pickT(), tb = f ? f[1] : pickT(); AR.force = null;
     if (AR.dr >= 2 && ta === tb && !f) tb = BEATS[ta];      // a third draw in a row would drag: someone wins
-    AR.ta = ta; AR.tb = tb; [[a, ta], [b, tb]].forEach(([o, th]) => { o.badge = th; o.goMove = MVd.rps(o.r, th); o.go = true; o.mode = 'idle'; o.dir = o.ar.face; });
+    AR.ta = ta; AR.tb = tb; const first = AR.round % 2 ? b : a;      // 17 Dec 2026: they take turns, one ultimate at a time, so each name can be read
+    [[a, ta], [b, tb]].forEach(([o, th]) => { o.badge = th; o.goMove = MVd.rps(o.r, th); o.go = o === first; o.wait = o !== first; o.mode = 'idle'; o.dir = o.ar.face; });
     L.forEach(o => { if (o === a || o === b || Math.random() > .55) return; const fav = Math.random() < .5 ? a : b; o.say = { txt: Math.random() < .5 && MVd.catchOf ? MVd.catchOf(o.r) : 'Go ' + nm(fav) + '!', t: -(.2 + Math.random() * 1.1) }; });
     AR.round++; setPhase('round'); }
   function result(a, b) { const ta = AR.ta, tb = AR.tb; a.badge = ta; b.badge = tb; AR.sideA = a.x <= b.x ? -1 : 1;      // Instant Transmission can swap their sides
@@ -627,7 +689,7 @@
     ctx.restore(); }
   /* special moves take turns (Cory, 11 Dec 2026): every 5 s the next hero in line does theirs, and everyone else shouts their catchphrase back */
   const TURN = window.TK_TURN = { t: 2, last: '', seen: [], list: [] };
-  function turns(dt) { const MV = window.TK_MOVES; TURN.list = TURN.seen; TURN.seen = []; if (!MV || AR.on) return; TURN.t -= dt; if (TURN.t > 0 || !TURN.list.length) return; TURN.t = MV.EVERY;
+  function turns(dt) { const MV = window.TK_MOVES; TURN.list = TURN.seen; TURN.seen = []; if (!MV || AR.on || RALLY.on || MODE.v === 'walk') return; TURN.t -= dt;      /* no special moves while they circle Goku, or in 🚶 Walk around */ if (TURN.t > 0 || !TURN.list.length) return; TURN.t = MV.EVERY;
     const L = TURN.list.slice().sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0), i = L.findIndex(o => o.key > TURN.last), who = L[i < 0 ? 0 : i]; TURN.last = who.key; who.go = true;
     L.forEach((o, k) => { if (o !== who) o.say = { txt: MV.catchOf ? MV.catchOf(o.r, who.r) : 'Whoa!', t: -(.55 + Math.random() * .9) }; }); }
   function frame(now) { requestAnimationFrame(frame); const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt;
@@ -995,14 +1057,21 @@
       <div class="tk-fill">Fill from: <button type="button" class="tk-reset" data-sixstreet>who's on the street now</button> · <button type="button" class="tk-reset" data-sixorig>the original six</button>${six.length ? ` · <button type="button" class="tk-reset" data-sixclear>clear</button>` : ''}</div>
       <footer><button type="button" class="tk-reset" data-sixback>← Back</button><button type="button" class="tk-go" data-sixsave>Save my six</button></footer></div>`; }
   /* Jam 701b48e4: "I want whatever characters are on the screen represented here": every character on the street (chats AND Terminal windows), then the cast still waiting for a chat */
-  function streetCast() { const used = claimed(), out = roster.filter(r => isUsagi(r) || used.has(r.key)).map(r => ({ r })); TERMS.forEach(w => { const r = TSPEC[w.id]; if (r) out.push({ r, w }); }); return { out, wait: roster.filter(r => !out.some(x => x.r === r)) }; }
-  const castChip = (r, w) => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}${w ? ' · ⌨ ' + esc((w.title || 'Terminal').slice(0, 22)) : ''}</small>${isUsagi(r) ? '<i title="Always on the street">🌙</i>' : w ? `<button type="button" data-rmterm="${esc(w.id)}" aria-label="Take ${esc(r.name)} off the street" title="Take off the street">×</button>` : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`;
-  function renderDlg(msg) { if (six) return renderSix(msg); const sc = streetCast(), castHtml = sc.out.map(x => castChip(x.r, x.w)).join(''), waitHtml = sc.wait.map(r => castChip(r)).join('');
+  /* Jam 7d20779d (Cory, 18 Dec 2026): "it says they're on the street now, I don't see them". Since busy-only, "On the street now" = exactly who is drawn (slots not gone);
+     the ones with a chat or a Terminal window that are idle are "Resting", the rest of the cast is "Waiting for a chat" */
+  function streetCast() { const out = [], seen = new Set();
+    Object.values(slots).forEach(o => { if (o.gone || !o.r) return; const k = o.term ? 'term|' + o.term.id : o.r.key; if (seen.has(k)) return; seen.add(k); out.push(o.term ? { r: o.r, w: o.term } : { r: o.r }); });
+    const used = claimed(), rest = [], isOut = r => out.some(x => !x.w && x.r.key === r.key);
+    roster.forEach(r => { if ((isUsagi(r) || used.has(r.key)) && !isOut(r)) rest.push({ r }); });
+    TERMS.forEach(w => { const r = TSPEC[w.id]; if (r && !seen.has('term|' + w.id)) rest.push({ r, w }); });
+    return { out, rest, wait: roster.filter(r => !isOut(r) && !rest.some(x => !x.w && x.r.key === r.key)) }; }
+  const castChip = (r, w) => `<span class="tk-chip">${A.icon(r)}${esc(r.name)} <small>${esc(r.anime)}${w ? ' · ⌨ ' + esc((w.title || 'Terminal').slice(0, 22)) : ''}</small>${isUsagi(r) ? '<i title="Always in the cast">🌙</i>' : w ? `<button type="button" data-rmterm="${esc(w.id)}" aria-label="Take ${esc(r.name)} off the street" title="Take off the street">×</button>` : `<button type="button" data-rm="${esc(r.key)}" aria-label="Remove ${esc(r.name)}" title="Remove">×</button>`}</span>`;
+  function renderDlg(msg) { if (six) return renderSix(msg); const sc = streetCast(), castHtml = sc.out.map(x => castChip(x.r, x.w)).join('') || '<span class="tk-slot">nobody is working right now</span>', restHtml = sc.rest.map(x => castChip(x.r, x.w)).join(''), waitHtml = sc.wait.map(r => castChip(r)).join('');
     dlg.innerHTML = `<div class="tk-card tk-small" role="dialog" aria-label="Add an anime"><header><b>Add an anime</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <form class="tk-one" id="tkform" autocomplete="off"><input type="text" id="tkanime" list="tkknown" placeholder="Type an anime, like Bleach" maxlength="48" spellcheck="false" aria-label="Anime name"><datalist id="tkknown">${dl}</datalist><select id="tkwho" aria-label="Which character" hidden></select><button type="submit" class="tk-go">Add</button></form>
       <div class="tk-pv" id="tkprev"></div>
       <div class="tk-msg" id="tkmsg" aria-live="polite">${msg || ''}</div>
-      <h4>On the street now <small>· ${sc.out.length}</small></h4><div class="tk-cast">${castHtml}</div>${waitHtml ? `<h4>Waiting for a chat <small>· out when they get one</small></h4><div class="tk-cast">${waitHtml}</div>` : ''}
+      <h4>On the street now <small>· ${sc.out.length} out</small></h4><div class="tk-cast">${castHtml}</div>${restHtml ? `<h4>Resting <small>· ${sc.rest.length} · out when they're working or need you</small></h4><div class="tk-cast">${restHtml}</div>` : ''}${waitHtml ? `<h4>Waiting for a chat <small>· out when they get one</small></h4><div class="tk-cast">${waitHtml}</div>` : ''}
       <footer><button type="button" class="tk-reset" data-reset>${SIX ? 'Reset to my six' : 'Reset to the first six'}</button><button type="button" class="tk-six" data-six>⭐ Pick my default six</button></footer></div>`; }
   /* pick who from the anime (Cory, 10 Dec 2026): typing an anime fills the dropdown with its characters (cast.js), each in their fighting or sport outfit, with a preview */
   let picks = [];
@@ -1053,6 +1122,25 @@
   dlg.addEventListener('keydown', e => e.stopPropagation());      // typing a name never sets off a shortcut (M, V, F…)
 
   setTimeout(() => D.chats.forEach(UI.renderChat), 0);
+  /* Jam 341deadc: ⚔️ Fight | 🚶 Walk around, under 📋 Tasks and 📝 Meeting notes (top right) */
+  (function modeButtons() {
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-mode { position:fixed; z-index:9; display:flex; gap:2px; padding:3px; border:1px solid #ffd23e99; background:#120d2acc; border-radius:999px; backdrop-filter:blur(12px); box-shadow:0 0 16px -4px #ffd23e, inset 0 0 12px -6px #ffd23e; }
+      .tk-mode button { border:0; background:transparent; color:#fff; font:700 13px/1 var(--body, system-ui); padding:7px 13px; border-radius:999px; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s; }
+      .tk-mode button:hover { background:#ffffff1f; }
+      .tk-mode button[aria-pressed="true"] { background:#ffd23e; color:#1a1030; }
+      .tk-mode[hidden], body.wb .tk-mode, body.beside .tk-mode, body.leaving .tk-mode { display:none !important; }
+    </style>`);
+    const box = document.createElement('div'); box.className = 'tk-mode'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'What the characters do');
+    box.innerHTML = '<button type="button" data-mode="fight" title="Two characters fight in the ring, everyone else watches">⚔️ Fight</button><button type="button" data-mode="walk" title="No fights: everyone just walks around">🚶 Walk around</button>';
+    document.body.append(box);
+    const paint = () => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === MODE.v)));
+    box.addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (!b) return; e.stopPropagation(); MODE.v = b.dataset.mode; localStorage.setItem('tokyo-mode', MODE.v); paint(); if (UI.sfx) UI.sfx('click'); });
+    function place() { const t = $('tod'), r = t && t.getBoundingClientRect(), mn = document.querySelector('.mn-btn'), m = mn && !mn.hidden && mn.getBoundingClientRect(), tb = document.querySelector('.tt-btn'), q = tb && !tb.hidden && tb.getBoundingClientRect();
+      const top = m && m.height ? m.bottom + 8 : q && q.height ? q.bottom + 8 : r && r.height ? r.bottom + 54 : 64, right = r && r.width ? Math.max(12, innerWidth - r.right) : 18;
+      box.style.top = top + 'px'; box.style.right = right + 'px'; box.hidden = [...document.querySelectorAll('.mn-pane, .tt-pane')].some(p => !p.hidden); }
+    paint(); place(); addEventListener('resize', place); setInterval(place, 1000);
+  })();
   requestAnimationFrame(frame);
   pollTerms();
   UI.news();

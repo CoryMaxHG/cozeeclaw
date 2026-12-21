@@ -489,7 +489,47 @@ window.TK_MOVES = (function () {
     Tanjiro: { paper: ['Hinokami Kagura!', 'slash', '#ff5a1a', 'hinokami'], scissors: ['Constant Flux!', 'slash', '#3a8aff', 'constantFlux'] },
   };
   const PLAIN = { paper: ['Energy Shield!', 'burst', null, 'burst'], scissors: ['Cross Slash!', 'slash', null, 'slash'] };
-  function rps(s, th) { const sig = of(s); if (th === 'rock') return Object.assign({}, sig, { rps: 'rock' });
+  /* the ring fights in ULTIMATES (Cory, 17 Dec 2026: "everybody's moves in the fight should be their ultimate techniques… say it, slowly so I can
+     read it"). name: ultimate technique, or [ultimate, pose kind, colour, effect id] when another of their own effects fits it better.
+     Every throw (rock, paper or scissors) is the ultimate; the ✊✋✌️ badge still decides the round. */
+  const ULT = {
+    Goku: 'Ultra Instinct Kamehameha!', Vegeta: 'Ultra Ego Final Flash!', Gohan: 'Father-Son Kamehameha!', Piccolo: 'Orange Piccolo: Special Beam Cannon!', Krillin: 'Destructo Disc Barrage!', Trunks: 'Final Hope Slash!',
+    Naruto: 'Wind Style: Rasenshuriken!', Sasuke: "Indra's Arrow!", Kakashi: 'Perfect Susanoo Kamui!', Itachi: 'Susanoo: Totsuka Blade!', Gaara: 'Sand Waterfall Funeral!', 'Rock Lee': 'Eight Gates: Morning Peacock!', Boruto: 'Rasengan Uzuhiko!',
+    'Hinata|Naruto': 'Gentle Step: Twin Lion Fists!', 'Sakura|Naruto': 'Strength of a Hundred: Shannaro!',
+    Luffy: 'Gear 4: King Kong Gatling!', Zoro: 'Three Thousand Worlds!', Nami: 'Zeus Breeze Tempo!', Sanji: 'Ifrit Jambe!', Ace: 'Flame Emperor!', Usopp: 'Fire Bird Star!', Chopper: 'Monster Point!', Robin: 'Mil Fleur: Gigantesco Mano!',
+    Franky: 'Franky Shogun: Radical Beam!', Brook: 'Hanauta Sancho: Yahazu Giri!', Jinbe: 'Fish-Man Karate: Vagabond Drill!', Hancock: 'Mero Mero Mellow!',
+    Itadori: ['Black Flash!', 'punch', '#e0202a', 'blackFlash'], Megumi: 'Chimera Shadow Garden!', Nobara: 'Straw Doll: Resonance!', Gojo: 'Domain Expansion: Infinite Void!', Sukuna: 'Domain Expansion: Malevolent Shrine!', Todo: 'Boogie Woogie Black Flash!',
+    Tanjiro: ['Sun Breathing: Thirteenth Form!', 'slash', '#ff5a1a', 'hinokami'], Nezuko: 'Blood Demon Art: Exploding Blood!', Zenitsu: 'Seventh Form: Flaming Thunder God!', Inosuke: 'Fifth Fang: Crazy Cutting!', Rengoku: 'Ninth Form: Rengoku!', Giyu: 'Eleventh Form: Dead Calm!',
+    Deku: '1,000,000% Delaware Detroit Smash!', Bakugo: 'Howitzer Impact: Cluster!', Todoroki: 'Flashfire Fist: Phosphor!', Uraraka: 'Meteor Shower!', 'All Might': 'United States of Smash!',
+    Gon: 'Adult Gon: Jajanken Rock!', Killua: 'Godspeed: Whirlwind!', Kurapika: 'Emperor Time: Chain Jail!', Leorio: 'Leorio Remote Punch!', Hisoka: 'Bungee Gum + Texture Surprise!',
+    Ichigo: 'Final Getsuga Tensho: Mugetsu!', Rukia: 'Bankai: Hakka no Togame!', Renji: 'Bankai: Hihio Zabimaru!', Byakuya: 'Senkei: Senbonzakura Kageyoshi!', Kenpachi: 'Bankai: Nozarashi!',
+    Eren: 'The Rumbling!', Mikasa: 'Thunder Spear Strike!', Levi: "Humanity's Strongest: Spinning Slash!", Armin: 'Colossal Titan Blast!',
+    Ippo: 'Dempsey Roll!', Takamura: 'World Champion Right Straight!', Miyata: 'Jolt Counter!', Sendo: 'Naniwa Tiger Smash!',
+    Takemichi: 'Future Sight!', Mikey: 'Invincible Mikey: High Kick!', Draken: 'Dragon Fist!', Baji: 'Final Rush!',
+    Saitama: 'Serious Series: Serious Punch!', Genos: 'Incineration Cannon: Max Output!', Denji: 'True Chainsaw Devil!', Power: 'Blood Spear!', Aki: 'Curse Devil!',
+    Asta: 'Devil Union: Black Meteorite!', Yuno: 'Spirit Dive!', Natsu: 'Dragon Force: Crimson Lotus!', Gray: 'Ice Devil Slayer Magic!', Erza: 'Nakagami Armor: Starlight!',
+    Jinwoo: 'Domain of the Monarch!', 'Cha Hae-in': 'Sword Dance: Full Bloom!', Ash: 'Pikachu, 10,000,000 Volt Thunderbolt!', Misty: 'Gyarados, Hydro Pump!', Brock: 'Steelix, Iron Tail!',
+    Hinata: 'Minus Tempo Quick!', Kageyama: 'Perfect Set: Freak Quick!', Oikawa: 'Killer Jump Serve!', Bokuto: 'Hey Hey Hey! Straight Spike!', Kenma: 'Level Up: Checkmate!',
+    Isagi: 'Metavision Direct Shot!', Bachira: 'Monster Dance!', 'Rin|Blue Lock': 'Destruction Mode Curve Shot!', Nagi: 'Five-Stage Fake Volley!', Barou: "Predator Eye: King's Shot!",
+    Kuroko: 'Vanishing Drive!', Kagami: 'Zone: Meteor Jam!', Aomine: 'Zone: Formless Shot!', Kise: 'Perfect Copy: Full Power!',
+    Sakuragi: 'Rebound King Slam Dunk!', Rukawa: 'Super Rookie Fadeaway!', Akagi: 'Gorilla Dunk!',
+    Usagi: ['Silver Crystal Power!', 'burst', '#ffd84a', 'moonHealing'], Light: "Kira's Judgment!", Edward: 'Alchemy Without a Circle!', Loid: 'Operation Strix!',
+    Mob: '???%!', Shinra: 'Adolla Burst!', Senku: 'Medusa Device!', Lelouch: 'Lelouch vi Britannia Commands You!',
+    Spike: 'Bang.', Shinji: 'Eva Unit-01 Berserk!', Yusuke: 'Spirit Gun Mega!', Kafka: 'Kaiju No. 8: Full Release!',
+    Frieren: 'Zoltraak: Full Barrage!', Okarun: 'Turbo Form: Full Speed!', Sakamoto: 'Slim Sakamoto!', Jotaro: 'Star Platinum: The World!',
+    Yugi: 'Exodia, Obliterate!', Kirito: 'Starburst Stream!', Inuyasha: 'Backlash Wave!', Thorfinn: 'Twin Dagger Fury!',
+    Guts: 'Berserker Armor: Dragon Slayer!', Gintoki: 'Shiroyasha Unleashed!', Kaneki: 'Kakuja: Centipede!', Meliodas: 'Revenge Counter!',
+    Kenshin: 'Amakakeru Ryu no Hirameki!', Takumi: 'Blind Attack!', Baki: 'Cockroach Dash!', Ohma: 'Niko Style: Vajra!',
+    Joe: 'Gearless Cross Counter!', Mash: 'Divine Muscle Punch!', Subaru: 'Invisible Providence!', Kazuma: 'Drain Touch!',
+    Rimuru: 'Beelzebuth!', Gabimaru: 'Tao Burst: Fire Robe!', Nagisa: "Assassin's Clap Stunner!", 'Sakura|Wind Breaker': 'Bofurin Hurricane Kick!', 'Rin|Blue Exorcist': 'Kurikara: Full Blue Flames!',
+    Sora: 'Hundred Cloud Palm!', Yume: 'Full Moon Tempest!', Marlo: 'Leviathan Anchor Crash!', Rei: 'Thousand Jade Talismans!', Ren: 'Last Call Haymaker!', Tora: 'White Tiger Uppercut!',
+  };
+  function ult(s) { const sig = of(s), u = ULT[s.name + '|' + s.anime] || ULT[s.name];
+    if (!u) return Object.assign({}, sig, { name: 'Ultimate: ' + sig.name, ult: true });      // a typed-in character nobody wrote one for
+    if (typeof u === 'string') return Object.assign({}, sig, { name: u, ult: true });
+    return { name: u[0], kind: u[1], col: u[2] || sig.col, fx: u[3], armed: !!(sig.armed && u[1] === 'slash'), ult: true }; }
+  function rps(s, th) { return Object.assign(ult(s), { rps: th }); }
+  function rpsOld(s, th) { const sig = of(s); if (th === 'rock') return Object.assign({}, sig, { rps: 'rock' });
     const b = (RPS3[s.name + '|' + s.anime] || RPS3[s.name] || {})[th], m = b || PLAIN[th];
     return { name: m[0], kind: m[1], col: m[2] || sig.col, fx: m[3], armed: !!(sig.armed && m[1] === 'slash'), rps: th, plain: !b }; }
   /* proof that nobody shares an animation: every character the game can show → its effect; any effect used twice is listed in dupes */
@@ -497,8 +537,9 @@ window.TK_MOVES = (function () {
     A2.STARTERS.forEach(s => add(s)); A2.PRESETS.forEach(s => add(s)); A2.KNOWN.forEach(k => add(k.spec)); const C = window.ANIME_CAST || {}; for (const a in C) C[a].forEach(s => add(s, a));
     const used = {}, missing = [], dupes = [], generic = []; for (const [id, s] of all) { const m = of(s); if (!FX[m.fx] && m.fx !== 'rebound') missing.push(id + ' → ' + m.fx); if (/^gen/.test(m.fx)) generic.push(id); (used[m.fx] = used[m.fx] || []).push(id); }
     for (const n in RPS3) ['paper', 'scissors'].forEach(th => { const fx = RPS3[n][th][3]; if (!FX[fx]) missing.push(n + ' ' + th + ' → ' + fx); (used[fx] = used[fx] || []).push(n + ' ' + th); });      // the ring's moves count too
+    for (const k in ULT) { const u = ULT[k]; if (Array.isArray(u) && !FX[u[3]]) missing.push('ultimate ' + k + ' → ' + u[3]); }      // ultimates reuse the character's own effects
     for (const k in used) if (used[k].length > 1) dupes.push(k + ': ' + used[k].join(', '));
     return { characters: all.size, effects: Object.keys(used).length, dupes, missing, generic, unused: Object.keys(FX).filter(k => !used[k] && !/^gen/.test(k)) }; }
-  return { of, rps, RPS3, draw, check, FX, catchOf, EVERY: 5, DUR: 1.4, durOf: k => k === 'rebound' ? 2.6 : k === 'teleport' ? 2.6 : k === 'gatling' ? 2.2 : 1.4,
+  return { of, rps, ult, ULT, RPS3, draw, check, FX, catchOf, EVERY: 5, DUR: 1.4, durOf: k => k === 'rebound' ? 2.6 : k === 'teleport' ? 2.6 : k === 'gatling' ? 2.2 : 1.4,
     TP: { out: .16, gone: .26, back: .34, dx: .85, dy: .35 } };      // teleport timeline (fractions of the move) and where he lands (character heights ahead and up)
 })();

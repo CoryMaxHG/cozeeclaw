@@ -116,6 +116,6 @@
     else if (e.key === 'Escape' && B.classList.contains('full') && chat.classList.contains('on')) { UI.chat(false); e.stopImmediatePropagation(); }
     else if ((e.metaKey || e.ctrlKey) && /^z$/i.test(e.key) && B.classList.contains('marking') && !(e.target.id === 'marktxt' && e.target.value)) { e.preventDefault(); editing = null; $('markpop').classList.remove('on'); curMarks().pop(); drawMarks(); renderMarks(); }
     else if (isKey(e, 'comment') && !typing && wb !== null && !B.classList.contains('opting')) setMark(!B.classList.contains('marking'));      /* M used to do this too; M is now the music (part 15) */
-    else if (isKey(e, 'chat') && !typing && wb !== null) { e.preventDefault(); UI.chat(!chat.classList.contains('on'), null, true); }
+    else if (isKey(e, 'chat') && !typing && wb !== null) { e.preventDefault(); UI.chat(!chat.classList.contains('on')); }      // V only shows/hides the chat; it never puts the cursor in the box
     else if (e.key === 'Escape' && e.target.id === 'chati' && wb !== null && !B.classList.contains('full')) { e.target.blur(); e.stopImmediatePropagation(); } }, true);
   addEventListener('resize', () => drawMarks());

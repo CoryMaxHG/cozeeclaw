@@ -1,7 +1,7 @@
 /* Tokyo world · the release sign-off alarm (11 Dec 2026).
-   While today's release sign-off is open and nobody has approved or blocked it yet (the helper's signoff.py reads the
-   day's Slack thread; its settings stay in data/signoff-config.json on this Mac), Goku flies up, shouts "Give me all your
-   energy!" and charges a Spirit Bomb bigger than half the screen. Clicking Goku (or the bomb) opens the sign-off page.
+   While today's release sign-off is open, at least one other person has signed (17 Dec) and Cory has not approved or blocked it yet (the helper's signoff.py reads the
+   day's Slack thread; its settings stay in data/signoff-config.json on this Mac), Goku flies up, shouts "Give me your
+   power!" (Jam 341deadc, 18 Dec: with everyone circling him, hands raised — tokyo.js TK_RALLY) and charges a Spirit Bomb bigger than half the screen. Clicking Goku (or the bomb) opens the sign-off page.
    Approved: "Thank you for your energy!", then he throws it. Blocked: he lets it fade.
    tokyo.js calls TK_SB.draw(o, …) for every character (true = "I drew this one") and TK_SB.after(…) once a frame.
    Preview: Shift-click Goku, or open the page with ?sb=1. */
@@ -15,6 +15,7 @@ window.TK_SB = (function () {
   const gokuSpec = () => S.spec || (S.spec = JSON.parse(JSON.stringify((A.STARTERS || []).find(s => s.name === 'Goku') || {})));
   const isGoku = o => o && o.r && o.r.name === 'Goku' && o.r.anime === 'Dragon Ball';      // a Terminal to-do Goku counts too, so the alarm never adds a second Goku (15 Dec)
   const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+  const radius = (W, H, gy) => { const h = Math.max(110, Math.min(170, H * .2)); return Math.max(60, Math.min(H * .42, W * .3, (gy - h + H * .1) / 1.92)); };      // the full bomb; tokyo.js keeps the circle out from behind it
   const alarm = () => forced || S.preview > 0 || !!(S.data && S.data.open && !S.data.signed);
 
   /* the helper's answer, once a minute */
@@ -45,11 +46,11 @@ window.TK_SB = (function () {
     if (!want && (S.phase === 'rise' || S.phase === 'charge' || S.phase === 'hold')) { S.phase = 'toss'; S.t = 0; S.thrown = { x: S.bx, y: S.by, R: S.R, blocked: !!(S.data && S.data.decision === 'blocked') }; }
     if (S.phase === 'off') return;
     S.t += dt; const spec = goku ? goku.r : gokuSpec(), h = Math.max(110, Math.min(170, H * .2)), w = h * 136 / 188;
-    const gx = W * .5, gy = H * .97, Rmax = Math.min(H * .42, W * .3);      // Goku's spot (feet) under the bomb; the bomb is over half the screen across
+    const sp = window.TK_SBSPOT ? window.TK_SBSPOT() : null, gx = sp ? sp.x : W * .5, gy = sp ? sp.y : H * .97, Rmax = radius(W, H, gy);      // Goku's spot (feet): mid-ground so everyone can circle him (Jam 341deadc); the bomb stays huge but never mostly off the top
     let frame = 'jump', say = '';
     if (S.phase === 'rise') { const q = ez(S.t / 1.6); S.x = S.home[0] + (gx - S.home[0]) * q; S.y = S.home[1] + (gy - S.home[1]) * q; frame = 'stand'; if (S.t > 1.6) { S.phase = 'charge'; S.t = 0; } }
-    else if (S.phase === 'charge') { S.x = gx; S.y = gy; S.R = Rmax * ez(S.t / 8); say = 'Give me all your energy!'; if (S.t > 8) { S.phase = 'hold'; S.t = 0; } }
-    else if (S.phase === 'hold') { S.x = gx; S.y = gy; S.R = Rmax; say = Math.floor(S.t / 6) % 2 ? ((S.data && S.data.approver ? S.data.approver + '! ' : '') + 'Approve or block the release!') : 'Give me all your energy!'; }
+    else if (S.phase === 'charge') { S.x = gx; S.y = gy; S.R = Rmax * ez(S.t / 8); say = 'Give me your power!'; if (S.t > 8) { S.phase = 'hold'; S.t = 0; } }
+    else if (S.phase === 'hold') { S.x = gx; S.y = gy; S.R = Rmax; say = Math.floor(S.t / 6) % 2 ? ((S.data && S.data.approver ? S.data.approver + '! ' : '') + 'Approve or block the release!') : 'Give me your power!'; }
     else if (S.phase === 'toss') {      // approved: "Thank you for your energy!" with the bomb still up, then he throws it. Blocked: he lets it fade.
       const bl = S.thrown && S.thrown.blocked, T0 = bl ? 0 : THANKS;
       frame = bl ? 'stand' : S.t < T0 ? 'jump' : S.t < T0 + 1 ? 'thrust' : 'stand';
@@ -60,7 +61,8 @@ window.TK_SB = (function () {
     const y0 = S.y - h, bx = S.x, by = y0 - S.R * .92 + h * .05;
     S.bx = bx; S.by = by;
     /* spirit energy streaming in from every side while it charges */
-    if (S.phase === 'charge' || S.phase === 'hold') { if (S.parts.length < 90) for (let k = 0; k < 3; k++) { const a = Math.random() * Math.PI * 2, d = Math.max(W, H) * .75; S.parts.push({ x: bx + Math.cos(a) * d, y: by + Math.sin(a) * d, v: 380 + Math.random() * 320 }); } }
+    if (S.phase === 'charge' || S.phase === 'hold') { const HD = window.TK_RALLY && window.TK_RALLY.hands; if (S.parts.length < 90) for (let k = 0; k < 3; k++) { if (HD && HD.length && k) { const p0 = HD[Math.floor(Math.random() * HD.length)]; S.parts.push({ x: p0[0], y: p0[1], v: 240 + Math.random() * 200 }); continue; }      // from the raised hands of everyone circling him
+      const a = Math.random() * Math.PI * 2, d = Math.max(W, H) * .75; S.parts.push({ x: bx + Math.cos(a) * d, y: by + Math.sin(a) * d, v: 380 + Math.random() * 320 }); } }
     g.save(); g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter';
     S.parts = S.parts.filter(p => { const dx = bx - p.x, dy = by - p.y, d = Math.hypot(dx, dy); if (d < S.R * .9 || S.phase === 'toss') return false; p.x += dx / d * p.v * dt; p.y += dy / d * p.v * dt;
       g.strokeStyle = 'rgba(140,210,255,.75)'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - dx / d * 26, p.y - dy / d * 26); g.stroke(); return true; });
@@ -83,7 +85,7 @@ window.TK_SB = (function () {
     if (im2.complete && im2.naturalWidth) g.drawImage(im2, S.x - w / 2, y0 + Math.sin(t * 3) * 3, w, h);
     S.rect = { x: S.x - w * .45, y: y0, w: w * .9, h };
     if (say) bubble(g, S.x + w * .9, y0 + h * .2, say, S.phase === 'toss' ? 21 : 17);
-    if (S.phase !== 'toss') { g.save(); g.font = '800 14px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = window.TK_LIGHTBG ? '#1a2a5a' : '#eaf4ff'; g.fillText('QA sign-off is open · click Goku', bx, by + 6); g.restore(); }
+    if (S.phase !== 'toss') { g.save(); g.font = '800 14px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = window.TK_LIGHTBG ? '#1a2a5a' : '#eaf4ff'; g.fillText(((S.data && S.data.others && S.data.others.length) ? S.data.others.join(', ') + ' signed off · your turn' : 'QA sign-off is open') + ' · click Goku', bx, by + 6); g.restore(); }
   }
 
   const inR = (r, x, y) => r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -95,5 +97,5 @@ window.TK_SB = (function () {
     if (!(inR(S.rect, x, y) || inBomb(x, y))) return; e.stopImmediatePropagation(); e.preventDefault();
     if (S.preview > 0 || forced) { S.preview = 0; return; }      // a preview just ends
     fetch('/api/signoff/open', { method: 'POST' }).catch(() => {}); }, true);
-  return { draw, after, state: S };
+  return { draw, after, state: S, radius };
 })();

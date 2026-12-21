@@ -265,7 +265,7 @@ def _look():
         _wins[wid] = {'id': wid, 'tty': t, 'busy': busy, 'name': name, 'title': _short(title, name), 'recap': recap, 'sid': sid,
                       'cwd': c.get('cwd') or '', 'state': state, 'finished': finished, 'mini': mini,
                       'looksDone': bool(recap and _LOOKS_DONE.search(recap)), 'markedDone': wid in _done,
-                      'pid': pid, 'since': prev.get('since') if prev.get('state') == state else time.time(), 'last': mt, 'quiet': prev.get('quiet', 0)}
+                      'urgent': _urgent(sid), 'pid': pid, 'since': prev.get('since') if prev.get('state') == state else time.time(), 'last': mt, 'quiet': prev.get('quiet', 0)}
     for wid in list(_wins):
         if wid not in seen:
             del _wins[wid]
@@ -628,6 +628,50 @@ def _guess(w, text):
     ask = next((x for x in reversed(sents[-14:]) if _ASKS.search(x)), '')
     summary = w.get('recap') or (sents[0] if sents else '') or w.get('title', '')
     return {'summary': _clip(summary, 170), 'ask': _clip(ask, 190), 'options': [], 'by': 'guess'}
+
+
+# Cory's Jam 6edda375 (21 Dec 2026): "fix this now / high priority / ASAP" -> that window's character glows (tokyo.js URGENT; keep the two in sync)
+_URGENT = re.compile(r"\b(asap|urgent|urgently|high[- ]?pri(ority)?|top[- ]?priority|highest priority)\b|"
+                     r"\b(do|fix|implement|ship|handle|build|make|check|look at|get|finish|run|add|change|update|send|start)\s+(this|it|that|these|them)(\s+\w+)?\s+(right\s+)?(now|immediately)\b|\bnow!", re.I)
+_urgent_cache = {}         # session file -> (mtime, did Cory call it high priority)
+
+
+def _urgent(sid):
+    """True when one of Cory's own messages in this chat marks it high priority."""
+    f = _session_file(sid) if sid else None
+    if not f:
+        return False
+    try:
+        mt = os.path.getmtime(f)
+    except Exception:
+        return False
+    c = _urgent_cache.get(f)
+    if c and c[0] == mt:
+        return c[1]
+    hit = False
+    try:
+        size = os.path.getsize(f)
+        with open(f, 'rb') as fh:
+            fh.seek(max(0, size - 4_000_000))
+            lines = fh.read().decode('utf-8', 'ignore').splitlines()
+        for line in lines:
+            if '"type":"user"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except Exception:
+                continue
+            if d.get('isMeta') or d.get('isSidechain') or d.get('isCompactSummary'):
+                continue
+            cont = (d.get('message') or {}).get('content')
+            words = cont if isinstance(cont, str) else ' '.join(b.get('text', '') for b in (cont or []) if isinstance(b, dict) and b.get('type') == 'text')
+            if words.strip() and not words.lstrip().startswith('<') and _URGENT.search(words):
+                hit = True
+                break
+    except Exception:
+        pass
+    _urgent_cache[f] = (mt, hit)
+    return hit
 
 
 def _last_mine(sid):

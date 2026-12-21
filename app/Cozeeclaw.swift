@@ -173,9 +173,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let H = Double(window.contentView!.bounds.height)
             figma.frame = NSRect(x: x, y: H - y - h, width: w, height: h)
             if let u = d["url"] as? String, u != figmaURL || figmaFailed, let url = URL(string: u) { figmaURL = u; figmaFailed = false; figma.load(URLRequest(url: url)); log("figma load") }
+            figGen += 1
             if figma.isHidden { figma.isHidden = false; log("figma shown \(Int(w))x\(Int(h))") }
-        } else if !figma.isHidden { figma.isHidden = true; window.makeFirstResponder(main); log("figma hidden") }
+        } else if !figma.isHidden {
+            figGen += 1
+            if d["freeze"] as? Bool == true {      // a menu is opening over the file: leave a picture of it on the page first, so the file doesn't go blank under the menu (15 Dec 2026)
+                let gen = figGen
+                figma.takeSnapshot(with: nil) { img, _ in
+                    guard gen == self.figGen else { return }      // the file was shown again meanwhile
+                    if let img = img, let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) {
+                        self.main.evaluateJavaScript("window.figFrozen && window.figFrozen('data:image/jpeg;base64,\(jpg.base64EncodedString())')") { _, _ in if gen == self.figGen { self.figHide() } }
+                    } else { self.figHide() }
+                }
+            } else { figHide() }
+        }
     }
+    var figGen = 0
+    func figHide() { if !figma.isHidden { figma.isHidden = true; window.makeFirstResponder(main); log("figma hidden") } }
 
     // ---- Links beside the chat: a link clicked in a chat opens as a real browser view laid over the slot the page reserves (page part 18), one view per tab.
     // They share one sign-in store with each other and with Figma's view, remembered between launches, so each site is signed in to once.
