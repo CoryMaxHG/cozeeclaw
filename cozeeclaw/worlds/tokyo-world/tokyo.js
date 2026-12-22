@@ -1139,7 +1139,20 @@
     function place() { const t = $('tod'), r = t && t.getBoundingClientRect(), mn = document.querySelector('.mn-btn'), m = mn && !mn.hidden && mn.getBoundingClientRect(), tb = document.querySelector('.tt-btn'), q = tb && !tb.hidden && tb.getBoundingClientRect();
       const top = m && m.height ? m.bottom + 8 : q && q.height ? q.bottom + 8 : r && r.height ? r.bottom + 54 : 64, right = r && r.width ? Math.max(12, innerWidth - r.right) : 18;
       box.style.top = top + 'px'; box.style.right = right + 'px'; box.hidden = [...document.querySelectorAll('.mn-pane, .tt-pane')].some(p => !p.hidden); }
-    paint(); place(); addEventListener('resize', place); setInterval(place, 1000);
+    /* 🖥️ HeyGen Computer (Cory, 22 Dec 2026): under ⚔️ Fight | 🚶 Walk around. Starts a new character's chat that makes videos with HeyGen Computer
+       (the HeyGen connector Claude already has: video models, files, memory, HyperFrames editing). The box is filled in; he types the idea and sends. */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-hgc { position:fixed; z-index:9; border:1px solid #7fd8ff99; background:#120d2acc; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 16px -4px #7fd8ff, inset 0 0 12px -6px #7fd8ff; transition:background .15s, color .15s; }
+      .tk-hgc:hover { background:#7fd8ff; color:#1a1030; }
+      .tk-hgc[hidden], body.wb .tk-hgc, body.beside .tk-hgc, body.leaving .tk-hgc { display:none !important; }
+    </style>`);
+    const hgc = document.createElement('button'); hgc.type = 'button'; hgc.className = 'tk-hgc'; hgc.textContent = '🖥️ HeyGen Computer'; hgc.title = 'New chat that makes a video with HeyGen Computer';
+    document.body.append(hgc);
+    hgc.addEventListener('click', e => { e.stopPropagation(); const c = plainChat({ title: 'HeyGen Computer', short: 'Computer' });
+      setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !c) return; i.value = 'Use HeyGen Computer (the HeyGen connector) to make this video, and send me the link when it is done: ';
+        i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
+    const place2 = () => { const r = box.getBoundingClientRect(); hgc.hidden = box.hidden; if (r.height) { hgc.style.top = (r.bottom + 8) + 'px'; hgc.style.right = (innerWidth - r.right) + 'px'; } };
+    paint(); place(); place2(); addEventListener('resize', () => { place(); place2(); }); setInterval(() => { place(); place2(); }, 1000);
   })();
   requestAnimationFrame(frame);
   pollTerms();
