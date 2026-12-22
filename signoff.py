@@ -10,7 +10,7 @@ stays on this Mac (data/ is gitignored). Without that file the alarm is off. Key
 The sign-off page needs a browser login, so this asks a headless Claude (Haiku, Slack tools only) to read the thread:
 every 2 minutes from 8:00 to 14:00 (10 minutes otherwise, 6:00-18:00), and not again that day once someone has signed. Nothing opens on screen.
 """
-import datetime, json, os, re, shutil, subprocess, threading, time
+import datetime, json, os, re, shutil, subprocess, sys, threading, time
 
 EVERY = 600                 # seconds between looks outside the release hours
 FAST, FAST_HOURS = 120, (8, 14)   # release windows open ~9:45-10:30: look every 2 min then (15 Dec: a 10-min search look missed one for 40 min)
@@ -130,7 +130,10 @@ def _watch(minutes=20, every=30):
 def open_page():
     if not _config():
         return
-    subprocess.Popen(['open', _cfg['url']])
+    if sys.platform == 'win32':
+        os.startfile(_cfg['url'])                            # Windows: the default browser
+    else:
+        subprocess.Popen(['open', _cfg['url']])
     if not _watching.is_set():
         _watching.set()
         threading.Thread(target=_watch, daemon=True, name='signoff-watch').start()

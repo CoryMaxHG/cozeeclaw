@@ -8,7 +8,10 @@ With --now and no command, it types right away into the shell prompt instead (fo
 With --enter it also presses Enter afterwards (Cory's Jam, 13 Dec 2026): the prompt starts, the login runs. An empty FILE
 with --enter just presses Enter once the program is waiting for keys (Infisical's region question: the US is the first answer).
 """
-import fcntl, os, signal, sys, termios, time
+import os, signal, sys, time
+if sys.platform == 'win32':          # typing into a terminal (TIOCSTI) is Mac/Linux only; on Windows serve.py passes the prompt to claude instead
+    sys.exit('typein.py only runs on a Mac.')
+import fcntl, termios
 
 def typist(path, now, enter=False):
     text = open(path, encoding='utf-8').read().strip('\n')

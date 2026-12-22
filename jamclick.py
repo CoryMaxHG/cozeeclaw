@@ -9,7 +9,7 @@ profile name) that wins when several Chrome windows have Jam.
 Needs Accessibility for the helper (System Events UI scripting). Finding the button walks only the window's
 toolbar groups, never the web page, so it takes under a second.
 """
-import json, os, subprocess, time
+import json, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -93,6 +93,8 @@ def _run(dry):
 
 
 def press(dry=False):
+    if sys.platform == 'win32':                             # the button finder is Mac UI scripting (System Events); there is no clean Windows version
+        return 400, {'ok': False, 'state': 'nowindows', 'window': '', 'error': 'The Jam button only works on the Mac. In Chrome, click Jam in the toolbar yourself.'}
     state, info = _run(dry)
     if state == 'nochrome' and not dry:                     # Chrome closed: open it, give it a moment, try again
         subprocess.Popen(['open', '-a', 'Google Chrome'])

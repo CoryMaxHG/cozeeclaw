@@ -13,6 +13,7 @@ Run:  python3 serve.py        then open  http://localhost:8600/cozeeclaw/
 Only listens on this computer (127.0.0.1).
 """
 import http.server, os, sys, urllib.request, urllib.error, mimetypes, shutil, json
+import winport       # Windows support (hidden console programs, UTF-8, Recycle Bin, toasts, Windows Terminal); does nothing on a Mac
 import terminals      # Cory's Terminal to-dos (Tokyo world)
 import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo world)
 import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and press the Jam extension
@@ -65,7 +66,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_response(302); self.send_header('Location', '/cozeeclaw' + path[len('/cozyclaw'):]); self.send_header('Content-Length', '0'); self.end_headers(); return
         if path.startswith('/p/'):
             return self.proxy(path, head)
-        if path.startswith('/f/'):
+        if path.startswith('/f/') or (winport.IS_WIN and len(path) > 3 and path[2].isalpha() and path[3] == ':' and path.startswith('/f')):      # Windows: the page asks for /fC:/Users/...
             return self.file(path, head)
         if path.split('?')[0] == '/cozeeclaw/page.js':            # the page's script lives in parts (cozeeclaw/parts/*.js); they are joined here, in name order, into one function
             pdir = os.path.join(ROOT, 'cozeeclaw', 'parts')
@@ -105,9 +106,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 pass
 
     def file(self, path, head):
-        p = os.path.realpath(urllib.request.url2pathname(path[2:].split('?')[0].split('#')[0]))
+        p = os.path.realpath(winport.from_url_path(path[2:].split('?')[0].split('#')[0]))
         up = os.path.realpath(UPLOADS)      # pictures and files attached in a chat live in the app's own data/uploads, which sits outside files_root once the app is not inside it (8 Dec 2026: every picture attached since the app moved to ~/Cozeeclaw showed as a broken image)
-        if not (p == FILES_OK or p.startswith(FILES_OK + os.sep) or p.startswith(up + os.sep)):
+        if (not (winport.same_or_inside(p, FILES_OK) or (winport.same_or_inside(p, up) and p != up))) if winport.IS_WIN else not (p == FILES_OK or p.startswith(FILES_OK + os.sep) or p.startswith(up + os.sep)):
             return self.send_error(403)
         if os.path.isdir(p):
             p = os.path.join(p, 'index.html')
@@ -141,7 +142,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 # ---------------------------------------------------------------- real chats
 import json, subprocess, threading, time, uuid, glob
 
-CLAUDE = shutil.which('claude') or os.path.expanduser('~/.local/bin/claude')
+CLAUDE = winport.claude_bin()
 # the projects Cozeeclaw shows, from settings.json: key -> folder. Each project's chats run in its own folder and are kept in data/<key>.json
 PROJECT_LIST = [p for p in SETTINGS.get('projects') or [] if isinstance(p, dict) and p.get('key') and p.get('folder')] \
     or [{'key': 'home', 'name': 'My first project', 'short': 'Home', 'folder': '~/Cozeeclaw/My first project', 'world': 'meadow'}]
@@ -157,6 +158,8 @@ def trash_family(pk, fam):
     src = os.path.join(PROJECTS[pk], 'outputs', fam)
     if not os.path.isdir(src) or os.path.islink(src):
         return False
+    if winport.IS_WIN:                                       # Windows: the Recycle Bin, where it can be restored the same way
+        return winport.trash(src)
     dst = os.path.join(os.path.expanduser('~/.Trash'), fam)
     if os.path.exists(dst):
         dst += time.strftime(' %H.%M.%S')
@@ -223,8 +226,8 @@ HOUSE_RULES = HOUSE_RULES.replace(' (for example LIVE_SITE)', ' (for example ' +
 HOME_RULES = ("You are talking to the person through the chat panel of Cozeeclaw, their small desktop app, not a terminal: your replies show as chat messages "
               "and they answer by typing in the panel. They cannot type into an interactive prompt, so do not ask them to run a command with '!'; run it yourself or say exactly what to run in Terminal. ")
 # the guard that checks every command a chat runs (guard.py), handed to each chat as settings so no file needs this Mac's paths written in it
-CHAT_SETTINGS = json.dumps({'hooks': {'PreToolUse': [{'matcher': m, 'hooks': [{'type': 'command', 'command': 'python3 ' + json.dumps(os.path.join(ROOT, 'guard.py'))}]}
-                                                     for m in ('Bash', 'mcp__claude-in-chrome__.*', 'Write|Edit|MultiEdit|NotebookEdit')]}})
+CHAT_SETTINGS = json.dumps({'hooks': {'PreToolUse': [{'matcher': m, 'hooks': [{'type': 'command', 'command': winport.hook_command(os.path.join(ROOT, 'guard.py'))}]}
+                                                     for m in ('Bash', 'mcp__claude-in-chrome__.*', 'Write|Edit|MultiEdit|NotebookEdit') + (('PowerShell',) if winport.IS_WIN else ())]}})      # Windows: Claude Code also has a PowerShell tool, checked like Bash
 
 
 
@@ -448,7 +451,7 @@ def note_arts(st, only=None):
                     path = v.get('path')
                 except Exception:
                     continue
-                if not isinstance(path, str) or not path.startswith('/') or path in known:
+                if not isinstance(path, str) or not (os.path.isabs(path) if winport.IS_WIN else path.startswith('/')) or path in known:
                     continue
                 try:
                     at = os.path.getmtime(path)
@@ -468,7 +471,7 @@ def arts_out(pk):
     for a in STATE[pk].get('arts', []):
         if not os.path.exists(a.get('path', '')):
             continue
-        out.append(dict(a, by=names.get(a.get('chat'), a.get('by', '')), live=a.get('chat') in names))
+        out.append(dict(a, by=names.get(a.get('chat'), a.get('by', '')), live=a.get('chat') in names) | ({'path': winport.webpath(a.get('path'))} if winport.IS_WIN else {}))
     return sorted(out, key=lambda a: -a.get('at', 0))
 
 
@@ -1112,7 +1115,7 @@ def list_families(pk):
     return out
 
 
-CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+CHROME = winport.chrome()      # Windows: Chrome, else Edge
 THUMBS = {}
 
 
@@ -1120,7 +1123,7 @@ def thumb(self):
     """A fresh picture of a prototype screen, taken with a hidden browser window."""
     from urllib.parse import urlparse, parse_qs, unquote
     u = (parse_qs(urlparse(self.path).query).get('u') or [''])[0]
-    if not u.startswith(f'http://localhost:{PORT}/') and not u.startswith('http://localhost:'):
+    if not u.startswith(f'http://localhost:{PORT}/') and not u.startswith('http://localhost:') and not (winport.IS_WIN and u.startswith('http://127.0.0.1:')):      # Windows: the app window opens at 127.0.0.1
         return self.send_error(400)
     os.makedirs(os.path.join(DATA, 'thumbs'), exist_ok=True)
     out = os.path.join(DATA, 'thumbs', uuid.uuid5(uuid.NAMESPACE_URL, u).hex + '.png')
@@ -1430,11 +1433,11 @@ def api(h, method, path, body):
         return 200, sync_in() if method == 'POST' else sync_state()
     if u.path == '/api/projects':                           # the projects in settings.json, for the page's project menu (nothing personal is written into the page)
         return 200, {'projects': [{'key': p['key'], 'full': p.get('name') or p['key'], 'label': p.get('short') or p.get('name') or p['key'], 'world': p.get('world') or 'meadow',
-                                   'dir': PROJECTS[p['key']], 'next': p.get('next') or [], 'greeting': p.get('greeting') or '',
-                                   'briefing': ('/f' + os.path.join(PROJECTS[p['key']], 'data', 'briefings') + '/') if p.get('briefing') else ''} for p in PROJECT_LIST],
+                                   'dir': winport.webpath(PROJECTS[p['key']]), 'next': p.get('next') or [], 'greeting': p.get('greeting') or '',
+                                   'briefing': ('/f' + winport.webpath(os.path.join(PROJECTS[p['key']], 'data', 'briefings')) + '/') if p.get('briefing') else ''} for p in PROJECT_LIST],
                      'repo': bool((SETTINGS.get('prototype_repo') or {}).get('name')),      # a prototype repo is hooked up (settings prototype_repo); without one the Push button explains how (part 16)
                      'starter': bool(SETTINGS.get('starter')),      # a new install: the page shows the welcome tour, the + (make a new world) button and the example chats (part 19). Off on her own Mac.
-                     'worlds': _worlds(), 'app': ROOT}
+                     'worlds': _worlds(), 'app': winport.webpath(ROOT)}
     if u.path == '/api/project-places':                     # where a new project's folder can be made (settings.json "new_project_folders"; without it, the files folder)
         return 200, {'places': [x.get('label') or x.get('folder') for x in _places()]}
     if method == 'POST' and u.path == '/api/delfam':         # the small bin beside a put-away prototype: the prototype's folder goes to the Trash, its put-away chats go with it
@@ -1482,6 +1485,8 @@ def api(h, method, path, body):
         return 200, {'key': key, 'name': name}
     if method == 'POST' and u.path == '/api/terminal':      # Cory's Terminal + Daily buttons (Tokyo world, 10 Dec 2026): opens Terminal windows running Claude. The daily prompts live in daily.json beside this file.
         import shlex
+        if winport.IS_WIN:                               # Windows: each one opens as a Windows Terminal tab (winport.terminal_tab), no AppleScript
+            return _terminal_windows(pk, body)
         def term(line):
             line = line.replace('\\', '\\\\').replace('"', '\\"')
             subprocess.Popen(['osascript', '-e', 'tell application "Terminal" to do script "' + line + '"', '-e', 'tell application "Terminal" to activate'])
@@ -1598,7 +1603,10 @@ def api(h, method, path, body):
         return 200, shared_changes(pk, (qs.get('fam') or [''])[0], (qs.get('v') or [''])[0])
     with LOCK:
         if u.path == '/api/families':
-            return 200, {'families': list_families(pk)}
+            fams = list_families(pk)
+            if winport.IS_WIN:                               # the page puts '/f' before these paths: forward slashes on Windows
+                fams = [dict(f, path=winport.webpath(f['path']), options=[dict(o, options=[dict(i, file=winport.webpath(i['file'])) for i in o['options']]) for o in f['options']]) for f in fams]
+            return 200, {'families': fams}
         if u.path == '/api/skills':
             return 200, {'skills': list_skills(pk)}
         if u.path == '/api/state':
@@ -1634,7 +1642,10 @@ def api(h, method, path, body):
             if not fam or not _re.match(r'^[A-Za-z0-9._-]+$', slug) or slug.startswith('.'):
                 return 400, {'error': 'bad set'}
             src = os.path.join(tests_dir(fam['path']), slug)
-            if os.path.isdir(src):
+            if os.path.isdir(src) and winport.IS_WIN:
+                if not winport.trash(src):
+                    return 500, {'error': 'It could not be moved to the Recycle Bin.'}
+            elif os.path.isdir(src):
                 shutil.move(src, os.path.join(os.path.expanduser('~/.Trash'), f"options-{slug}-{time.strftime('%Y%m%d-%H%M%S')}"))
                 if not os.listdir(os.path.dirname(src)):
                     os.rmdir(os.path.dirname(src))
@@ -1734,7 +1745,8 @@ def api(h, method, path, body):
                 threading.Thread(target=run, args=(pk, c), daemon=True).start()
         elif u.path == '/api/send':
             text = (body.get('text') or '').strip()
-            files = [f for f in (body.get('files') or []) if isinstance(f, dict) and str(f.get('path', '')).startswith(UPLOADS + os.sep) and os.path.isfile(f['path'])]
+            files = [f for f in (body.get('files') or []) if isinstance(f, dict) and str(f.get('path', '')).startswith(UPLOADS + os.sep) and os.path.isfile(f['path'])] if not winport.IS_WIN else \
+                    [dict(f, path=os.path.normpath(f['path'])) for f in (body.get('files') or []) if isinstance(f, dict) and f.get('path') and winport.same_or_inside(str(f['path']), UPLOADS) and os.path.isfile(str(f['path']))]
             if not text and not files:
                 return 400, {'error': 'empty'}
             if c['title'] == 'New chat':
@@ -1783,6 +1795,68 @@ def api(h, method, path, body):
         return 200, {'ok': True}
 
 
+def _terminal_windows(pk, body):
+    """/api/terminal on Windows: the same buttons as on a Mac, opened as Windows Terminal tabs.
+    Differences: a menu prompt is always sent (Windows can't type into a tab without sending, as typein.py does on a Mac),
+    and a login or program item runs in a PowerShell tab instead of being typed at the shell prompt."""
+    def daily():
+        try:
+            return json.load(open(os.path.join(ROOT, 'daily.json'), encoding='utf-8'))
+        except Exception:
+            return None
+    def claude_argv(cfg, default='claude'):
+        return (cfg.get('claude') or default).split()
+    def open_item(cfg, i):
+        m = (cfg.get('menu') or [])[i]
+        text = m.get('text') if m.get('text') is not None else ((cfg.get('prompts') or [])[int(m.get('prompt', 0))].get('text', '')) if m.get('prompt') is not None else ''
+        folder = os.path.expanduser(cfg.get('folder') or '~')
+        if m.get('shell'):
+            winport.shell_tab(folder, text or '', m.get('name', ''))
+            return ''
+        if m.get('run'):
+            winport.shell_tab(folder, m['run'], m.get('name', ''))
+            return ''
+        job = winport.terminal_tab(folder, claude_argv(cfg) + ([text] if text else []), m.get('name', ''), want_pid=True)
+        wid = winport.wait_pid(job)
+        terminals.track(m.get('name', 'Prompt'), wid)
+        return wid
+    which = str(body.get('daily') or '')
+    if body.get('menuAll'):
+        cfg = daily()
+        if cfg is None:
+            return 400, {'error': 'daily.json is missing or broken'}
+        picks = [i for i, m in enumerate(cfg.get('menu') or []) if not m.get('shell') and not m.get('run') and not m.get('skipRunAll')]
+        for i in picks:
+            open_item(cfg, i)
+        return 200, {'ok': True, 'opened': len(picks)}
+    if body.get('menu') is not None:
+        cfg = daily()
+        try:
+            (cfg.get('menu') or [])[int(body.get('menu'))]
+        except Exception:
+            return 400, {'error': 'That menu item is missing from daily.json'}
+        return 200, {'ok': True, 'window': open_item(cfg, int(body.get('menu')))}
+    if not which:                                    # ⌨ Plain Claude chat: a new Claude in a Windows Terminal tab
+        cfg = daily() or {}
+        home = os.path.expanduser(cfg.get('folder') or '')
+        if not os.path.isdir(home):
+            home = PROJECTS.get(pk) or os.path.expanduser('~')
+        ok = winport.terminal_tab(home, claude_argv(cfg, 'claude --dangerously-skip-permissions'), 'Claude')
+        return (200, {'ok': True}) if ok else (500, {'error': 'Windows Terminal did not open.'})
+    cfg = daily()
+    if cfg is None:
+        return 400, {'error': 'daily.json is missing or broken'}
+    folder = os.path.expanduser(cfg.get('folder') or '~')
+    if which == 'login':
+        winport.shell_tab(folder, cfg.get('login', ''), 'Login')
+        return 200, {'ok': True}
+    prompts = cfg.get('prompts') or []
+    picks = range(len(prompts)) if which == 'all' else [int(which)] if which.isdigit() and int(which) < len(prompts) else []
+    for i in picks:
+        winport.terminal_tab(folder, claude_argv(cfg) + [prompts[i].get('text', '')], prompts[i].get('name', ''))
+    return 200, {'ok': bool(picks), 'opened': len(picks)}
+
+
 def _api_get(self):
     code, out = api(self, 'GET', self.path, {})
     self._json(code, out)
@@ -1810,7 +1884,7 @@ def _upload(self):
             f.write(chunk)
             n -= len(chunk)
     shrink_picture(path)
-    self._json(200, {'path': path, 'url': '/f' + urllib.parse.quote(path)})
+    self._json(200, {'path': winport.webpath(path), 'url': '/f' + urllib.parse.quote(winport.webpath(path))})
 
 
 PIC_MAX = 1400      # longest side, in pixels, of a picture Claude is shown
@@ -1821,6 +1895,8 @@ def shrink_picture(path):
     30,000 words of its room, so a fresh chat filled up in under half an hour. The full-size original is kept in uploads/full/, for when the picture itself is needed.'''
     if os.path.splitext(path)[1].lower() not in ('.jpg', '.jpeg', '.png', '.webp', '.heic', '.gif', '.tif', '.tiff'):
         return
+    if winport.IS_WIN:      # no sips on Windows: Pillow does the same
+        return winport.shrink_picture(path, PIC_MAX, os.path.join(UPLOADS, 'full'))
     try:
         out = subprocess.run(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', path], capture_output=True, text=True, timeout=20).stdout
         dims = [int(x) for x in _re.findall(r'pixel(?:Width|Height):\s*(\d+)', out)]

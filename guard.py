@@ -14,6 +14,10 @@ KEEP = ("BLOCKED. That options set is already shown to her, and every set is kep
         "Do not delete, overwrite or edit it. Make a NEW set in a NEW folder next to it (same name with -2, -3, or a new short name), "
         "with a title that says what is different about this round, and write its options.json last.\n")
 path = str((j.get('tool_input') or {}).get('file_path', ''))
+if os.name == 'nt':                  # Windows paths use backslashes: the checks below read forward slashes
+    path = path.replace('\\', '/')
+if name == 'PowerShell':             # Windows: Claude Code's PowerShell tool gets the same checks as Bash
+    name = 'Bash'
 m = re.search(r'^(.*/(?:_working/tests|_tests|_options)/[^/]+)/', path)      # the sets live in _working/tests since 11/16; one still under an older name (_tests, _options) is protected the same
 if name in ('Write', 'Edit', 'MultiEdit', 'NotebookEdit') and m and os.path.isfile(os.path.join(m.group(1), 'options.json')) and (os.path.exists(path) or name != 'Write'):
     sys.stderr.write(KEEP)
@@ -34,7 +38,7 @@ if name == 'Bash' and (j.get('tool_input') or {}).get('run_in_background') and r
 bad = False
 if name.startswith('mcp__claude-in-chrome'):
     blob = json.dumps(j.get('tool_input') or {})
-    if re.search(r'file:|localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|/Users/|\.local\b', blob, re.I):
+    if re.search(r'file:|localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|/Users/|\.local\b|[A-Za-z]:(\\\\|/)Users', blob, re.I):
         sys.stderr.write("BLOCKED. Chrome is only for looking at live websites (for example a live product) and taking screenshots of them. "
                          "It must never show local files or localhost pages: anything you made is shown inside her project home instead "
                          "(an options set, or a view block for a page beside the chat).\n")
@@ -43,7 +47,9 @@ if name == 'Bash':
     words = r'(?:^|[;&|(`]|\n|\$\()\s*(?:sudo\s+)?(?:/usr/bin/)?'
     bad = bool(re.search(words + r'(open|xdg-open|osascript)\b', cmd)) \
         or 'webbrowser' in cmd \
-        or (('Google Chrome' in cmd or 'Safari' in cmd or 'Arc.app' in cmd) and '--headless' not in cmd)
+        or (('Google Chrome' in cmd or 'Safari' in cmd or 'Arc.app' in cmd) and '--headless' not in cmd) \
+        or (os.name == 'nt' and (bool(re.search(words + r'(start|explorer(\.exe)?|start-process|saps|invoke-item|ii|rundll32(\.exe)?|cmd(\.exe)?\s+/c\s+start)\b', cmd, re.I))
+                                 or ((re.search(words + r'(msedge|chrome|firefox)(\.exe)?\b', cmd, re.I) or re.search(r'\b(msedge|chrome|firefox)\.exe\b', cmd, re.I)) and '--headless' not in cmd)))      # Windows ways to open a browser or app
 if bad:
     sys.stderr.write(
         "BLOCKED. From this chat nothing may be opened in a browser or in any other app, and she must never be given a link or file to open. "

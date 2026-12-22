@@ -213,6 +213,9 @@ def transcribe(src):
     '''ffmpeg → 16 kHz mono wav → mlx-whisper; returns the transcript's path.'''
     if not os.path.isfile(src):
         sys.exit('No such file: ' + src)
+    if sys.platform == 'win32':          # mlx-whisper runs only on Apple-silicon Macs
+        sys.exit('Transcribing a meeting recording is switched off on Windows (it uses mlx-whisper, which only runs on a Mac). '
+                 'Paste a transcript into the chat instead, or transcribe it on the Mac.')
     venv = os.path.join(NOTES, '.venv')
     py = os.path.join(venv, 'bin', 'python')
     ok = os.path.exists(py) and subprocess.run([py, '-c', 'import mlx_whisper'], capture_output=True).returncode == 0

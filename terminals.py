@@ -16,6 +16,7 @@ Nothing here leaves this Mac. Closing a window never deletes the chat: `claude -
 import glob, json, os, re, subprocess, threading, time
 import chrometabs   # close a closed window's Chrome tabs (Cory's Jam 3524a682, 21 Dec 2026)
 import drafts       # did Cory already send the Slack draft a window waits on? (Cory's Jam 5c3062bc, 17 Dec 2026)
+import winport      # Windows (21 Dec 2026): a 'window' is a claude running in a terminal (Windows Terminal, PowerShell...), its id is that claude's pid
 
 HOME = os.path.expanduser('~')
 CLAUDE = os.path.join(HOME, '.claude')
@@ -42,6 +43,8 @@ def _daily_folder():
 
 
 def _osa(script, timeout=8):
+    if winport.IS_WIN:                     # AppleScript is Mac-only; every Windows path below goes around it
+        return ''
     try:
         r = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=timeout)
         return r.stdout
@@ -68,8 +71,27 @@ def _save():
         pass
 
 
+def _win_windows():
+    """Windows: one row per claude running in a terminal: [(pid, pid, busy, name, False)]. Claude Code writes
+    ~/.claude/sessions/<pid>.json for each one; 'cli' marks a terminal session (apps that embed Claude say 'sdk-cli'),
+    and Cozeeclaw's own chats (started by this helper) are left out. When that claude ends, its row goes."""
+    procs = winport.processes()
+    me, rows = os.getpid(), []
+    for p in glob.glob(os.path.join(CLAUDE, 'sessions', '*.json')):
+        pid = os.path.basename(p)[:-5]
+        if not pid.isdigit() or int(pid) not in procs or not procs[int(pid)][1].lower().startswith('claude'):
+            continue                                   # an old file, or its pid now belongs to something else
+        d = _live_session(pid)
+        if not d or d.get('kind') != 'interactive' or d.get('entrypoint') != 'cli' or me in winport.ancestors(int(pid), procs):
+            continue
+        rows.append((pid, pid, d.get('status') == 'busy', str(d.get('name') or ''), False))
+    return rows
+
+
 def _windows():
     """[(window id, tty, busy, name, minimized)] for every Terminal tab, without bringing Terminal forward."""
+    if winport.IS_WIN:
+        return _win_windows()
     if subprocess.run(['pgrep', '-x', 'Terminal'], capture_output=True).returncode != 0:      # never start Terminal just to look
         return []
     out = _osa('''tell application "Terminal"
@@ -93,6 +115,8 @@ end tell''')
 def _claude_on_ttys():
     """tty name (ttys029) -> live claude pid"""
     out = {}
+    if winport.IS_WIN:                     # Windows: a window's 'tty' is its claude's pid
+        return {r[1]: r[0] for r in _win_windows()}
     try:
         ps = subprocess.run(['ps', '-axo', 'pid=,tty=,comm=,args='], capture_output=True, text=True, timeout=5).stdout
     except Exception:
@@ -218,6 +242,8 @@ def _short(title, name):
 
 
 def _notify(title, text):
+    if winport.IS_WIN:
+        return winport.notify('Terminal to-do done', title, text)
     t = (text or '').replace('\\', '\\\\').replace('"', '\\"')[:200]
     h = (title or '').replace('\\', '\\\\').replace('"', '\\"')[:80]
     subprocess.Popen(['osascript', '-e', f'display notification "{t}" with title "Terminal to-do done" subtitle "{h}" sound name "Glass"'])
@@ -459,8 +485,9 @@ def _check_login(name, cmd):
     Nothing it prints is kept or shown."""
     ok, why = False, ''
     try:
-        env = dict(os.environ, PATH='/opt/homebrew/bin:/usr/local/bin:' + os.environ.get('PATH', ''))
-        p = subprocess.run([os.environ.get('SHELL') or '/bin/zsh', '-lc', cmd], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=HOME, env=env)      # his login shell, so tools installed by Volta or Homebrew are found as in Terminal
+        env = dict(os.environ, PATH='/opt/homebrew/bin:/usr/local/bin:' + os.environ.get('PATH', '')) if not winport.IS_WIN else dict(os.environ)
+        shell = ['powershell', '-NoProfile', '-NonInteractive', '-Command', cmd] if winport.IS_WIN else [os.environ.get('SHELL') or '/bin/zsh', '-lc', cmd]
+        p = subprocess.run(shell, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=HOME, env=env)      # his login shell, so tools installed by Volta or Homebrew are found as in Terminal
         ok = p.returncode == 0
         why = '' if ok else (p.stderr or '')[-300:]           # its error text only, never what it prints on success
         tok = (p.stdout or '').strip().split()[-1] if ok and (p.stdout or '').strip() else ''
@@ -526,6 +553,8 @@ def act(wid, what):
         w = _wins.get(wid)
     if not w:
         return 404, {'error': 'That window is already closed.'}
+    if winport.IS_WIN and what in ('show', 'resume', 'close'):
+        return _win_act(wid, w, what)
     if what == 'show':
         # Cory (Jam 4290cd8f): show ONLY this character's terminal; tuck every other Terminal window into the Dock (minimized, never closed)
         # Cory (Jam 77a1b824): looping over the live "every window whose visible is true" list skipped every other window
@@ -600,6 +629,30 @@ end tell''', timeout=60)
         chrometabs.close_for(w.get('sid'))       # its Claude's Chrome tabs go with it (Cory's Jam 3524a682)
         return 200, {'ok': True, 'sid': w.get('sid'), 'tty': tty}
     return 400, {'error': 'unknown action'}
+
+
+def _win_act(wid, w, what):
+    """Windows versions of show / resume / close. A claude's terminal window is brought forward (Windows Terminal keeps
+    tabs in one window, and which tab shows can't be picked from outside); close stops that claude (its chat is saved:
+    `claude --resume <id>`), and a tab Cozeeclaw opened then closes on its own. A row only exists while its claude runs,
+    so there is nothing to resume."""
+    if what == 'show':
+        return (200, {'ok': True}) if winport.show_process_window(wid) else (409, {'error': "Couldn't find that terminal's window."})
+    if what == 'resume':
+        return 400, {'error': 'Claude is already running in that window.'}
+    winport.kill(wid)
+    for _ in range(20):
+        if wid not in _claude_on_ttys():
+            break
+        time.sleep(.25)
+    else:
+        return 409, {'error': "Claude in that window didn't stop."}
+    with _lock:
+        _wins.pop(wid, None)
+        _cache.pop(wid, None)
+        _done.discard(wid)
+        _save()
+    return 200, {'ok': True, 'sid': w.get('sid'), 'tty': wid}
 
 
 # ---------- Talk to a window from Cozeeclaw (Cory's Jam 70ca1a69, 13 Dec 2026) ----------
@@ -840,7 +893,7 @@ def reply(wid, text):
         return 400, {'error': "I couldn't tell which chat that window has. Open the window to answer there."}
     if w.get('pid'):
         try:
-            os.kill(int(w['pid']), 15)
+            winport.kill(w['pid']) if winport.IS_WIN else os.kill(int(w['pid']), 15)
         except Exception:
             pass
         for _ in range(40):
@@ -851,6 +904,14 @@ def reply(wid, text):
             return 409, {'error': "Claude in that window didn't stop. Open the window to answer there."}
         time.sleep(.4)                          # let the shell print its prompt again
     cwd = w.get('cwd') or _daily_folder()
+    if winport.IS_WIN:                          # Windows: the same chat carries on with the answer in a new Windows Terminal tab (a tab can't be typed into from outside)
+        job = winport.terminal_tab(cwd, ['claude', '--resume', w['sid'], '--dangerously-skip-permissions', text], w.get('title') or '', want_pid=True)
+        if not job:
+            return 500, {'error': 'Windows Terminal did not open.'}
+        with _lock:
+            _done.discard(wid)
+            _wins.pop(wid, None)
+        return 200, {'ok': True, 'window': winport.wait_pid(job)}
     line = f"cd {shlex.quote(cwd)} && claude --resume {w['sid']} --dangerously-skip-permissions {shlex.quote(text)}"
     _osa(f'tell application "Terminal" to do script "{_as(line)}" in selected tab of window id {wid}', timeout=15)
     with _lock:

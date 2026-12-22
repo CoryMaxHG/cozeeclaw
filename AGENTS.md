@@ -197,7 +197,7 @@ The page calls these on `window.UI` when something happens. Below, "chat" is the
 
 ## Working safely
 
-- **After every change:** reload the page (`http://localhost:8600/cozeeclaw/`). Changes to `serve.py` need the helper restarted: `launchctl kickstart -k gui/$(id -u)/com.cozeeclaw.helper`. **Never restart it while a chat is working**; it would cut that chat off.
+- **After every change:** reload the page (`http://localhost:8600/cozeeclaw/`). Changes to `serve.py` need the helper restarted: `launchctl kickstart -k gui/$(id -u)/com.cozeeclaw.helper`. On Windows, end the `pythonw` process running `serve.py` (Task Manager, or `Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | ? CommandLine -like '*serve.py*' | % { Stop-Process -Id $_.ProcessId }`): `winhelper.pyw` starts it again in a couple of seconds. Windows support lives in `winport.py` (see `MY-CHANGES.md`); keep Mac-only code behind a `sys.platform` check. **Never restart it while a chat is working**; it would cut that chat off.
 - **Check it still works:** `npm install puppeteer-core` once, then `node tools/check.js`.
 - **Keep changes small** and show the person what changed after each step.
 - **Their work stays on their Mac unless they choose to share it.** `origin` is the main Cozeeclaw repository: never push to it. Before their first commit, make a branch for their changes (for example `my-cozeeclaw`) so `main` stays a clean copy. When a session ends, offer: "Want me to save today's work?" If yes, commit it. Explain it in plain words: a commit is a saved snapshot on their Mac.
