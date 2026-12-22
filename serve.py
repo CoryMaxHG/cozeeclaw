@@ -17,6 +17,7 @@ import terminals      # Cory's Terminal to-dos (Tokyo world)
 import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo world)
 import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and press the Jam extension
 import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
+import chrometabs    # Claude's Chrome tabs close once their Claude is gone or idle (Cory's Jam 3524a682)
 import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -1868,4 +1869,5 @@ if __name__ == '__main__':
         daemon_threads = True
     terminals.start(DATA)
     signoff.start(DATA)
+    chrometabs.start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()

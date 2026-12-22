@@ -14,6 +14,7 @@ sign, Cory's Jam b053e1f0, 14 Dec 2026) or 'close' (the task is finished). check
 Nothing here leaves this Mac. Closing a window never deletes the chat: `claude --resume <id>` still opens it.
 """
 import glob, json, os, re, subprocess, threading, time
+import chrometabs   # close a closed window's Chrome tabs (Cory's Jam 3524a682, 21 Dec 2026)
 import drafts       # did Cory already send the Slack draft a window waits on? (Cory's Jam 5c3062bc, 17 Dec 2026)
 
 HOME = os.path.expanduser('~')
@@ -596,6 +597,7 @@ end tell''', timeout=60)
             _cache.pop(wid, None)
             _done.discard(wid)
             _save()
+        chrometabs.close_for(w.get('sid'))       # its Claude's Chrome tabs go with it (Cory's Jam 3524a682)
         return 200, {'ok': True, 'sid': w.get('sid'), 'tty': tty}
     return 400, {'error': 'unknown action'}
 
