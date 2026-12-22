@@ -1414,6 +1414,8 @@ def api(h, method, path, body):
         return tasks.recheck(str(body.get('id') or ''))
     if method == 'POST' and u.path == '/api/taskask':        # 💬 ask about this task (Cory's Jam 8d261ae0): side chat, may settle the verdict
         return tasks.ask(str(body.get('id') or ''), str(body.get('q') or ''))
+    if method == 'POST' and u.path == '/api/tasksearch':     # 🔎 AI search over his tasks (Cory's Jam 8aeca750, 22 Dec 2026): "are you talking about this?"
+        return tasks.search(str(body.get('q') or ''), body.get('days') or 7, body.get('hist') if isinstance(body.get('hist'), list) else [])
     if method == 'POST' and u.path == '/api/taskmark':       # ✅ Mark done / undo: his own verdict, turns the task green
         return tasks.mark(str(body.get('id') or ''), str(body.get('verdict') or ''))
     if method == 'POST' and u.path == '/api/termact':        # show / resume / done / close one Terminal window

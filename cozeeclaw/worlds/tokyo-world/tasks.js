@@ -10,6 +10,10 @@
    Jam 8d261ae0 (17 Dec): "another chat menu here ... I want to ask questions here to make sure the task was done, and if the task was
    done I want it to be all green." → 💬 Ask about this task (POST /api/taskask, a side chat that can settle the verdict) and
    ✅ Mark done (POST /api/taskmark); a done task, its row, and a terminal whose asks are all done turn green.
+   Jam 8aeca750 (22 Dec): "I want a search engine here. It's not just a search. I want it to be an AI search ... are you talking about
+   this? Are you talking about this? Are these the results you're looking for?" → 🔎 box under the filters: typing filters the list by
+   words at once; Enter asks Claude (POST /api/tasksearch, last 7+ days) which tasks he means, with a reason each and one question back
+   when it is unsure. Typing again answers that question (the search remembers its turns); × clears it.
    Loaded after notes.js (index.html). Every class here starts with tt- (generic names collide with the app's own styles). */
 (() => {
   const UI = window.UI; if (!UI) return;
@@ -89,7 +93,22 @@
     .tt-ask-row textarea { flex:1; resize:none; min-height:38px; max-height:120px; background:#ffffff10; color:#fff; border:1px solid #7dffb355; border-radius:12px; padding:9px 11px; font:14px/1.4 var(--body, system-ui); outline:none; }
     .tt-ask-row textarea:focus { border-color:#7dffb3; box-shadow:0 0 0 2px #7dffb333; }
     .tt-ask-row button { all:unset; cursor:pointer; padding:9px 14px; border-radius:999px; background:#7dffb3; color:#06281a; font-weight:800; font-size:13px; }
-    .tt-ask-row button[disabled] { opacity:.5; cursor:default; }`;
+    .tt-ask-row button[disabled] { opacity:.5; cursor:default; }
+    /* 🔎 AI search (Jam 8aeca750) */
+    .tt-srch { display:flex; gap:8px; padding:8px 14px; border-bottom:1px solid #ffffff12; align-items:center; }
+    .tt-srch input { flex:1; min-width:0; background:#ffffff10; color:#fff; border:1px solid #7dd3ff55; border-radius:999px; padding:8px 14px; font:14px var(--body, system-ui); outline:none; }
+    .tt-srch input:focus { border-color:#7dd3ff; box-shadow:0 0 0 2px #7dd3ff33; }
+    .tt-srch button { all:unset; cursor:pointer; padding:7px 13px; border-radius:999px; background:#7dd3ff; color:#06202e; font-weight:800; font-size:12px; white-space:nowrap; }
+    .tt-srch button.tt-sec { background:#ffffff1a; color:#e2e9ff; }
+    .tt-srch button[disabled] { opacity:.5; cursor:default; }
+    .tt-say { margin:12px 0 8px; padding:10px 12px; border-radius:12px; background:#7dd3ff18; border:1px solid #7dd3ff44; font-weight:700; color:#e6f6ff; }
+    .tt-say.tt-q2 { background:#a78bfa1c; border-color:#a78bfa55; color:#ece4ff; font-weight:600; }
+    .tt-say.tt-think { color:#9fb3e8; font-style:italic; font-weight:600; }
+    .tt-say small { display:block; color:#8e9bc4; font-weight:600; font-size:11px; margin-top:3px; }
+    .tt-why { grid-column:1 / -1; font-size:12px; color:#9fdcff; font-weight:700; }
+    .tt-why b { color:#7dd3ff; }
+    .tt-src { grid-column:1 / -1; font-size:11px; color:#7f8bb0; font-weight:700; }
+    .tt-prev { font-size:12px; color:#8e9bc4; margin-top:6px; }`;
   document.head.append(css);
 
   const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'tt-btn'; btn.innerHTML = '📋 Tasks'; btn.title = 'Every thing you asked a terminal or chat: what it did, whether it really did it, and every message it sent or drafted';
@@ -102,7 +121,8 @@
     btn.style.top = top + 'px'; btn.style.right = right + 'px'; pane.style.top = (top + 46) + 'px'; pane.style.right = right0 + 'px'; }
   place(); addEventListener('resize', place); setInterval(place, 2000);
 
-  const S = { list: [], days: +(localStorage.getItem('tt-days') || 1), show: 'all', open: null, d: null, act: -1, timer: null, seq: 0, draft: {}, busy: {} };
+  const S = { list: [], days: +(localStorage.getItem('tt-days') || 1), show: 'all', open: null, d: null, act: -1, timer: null, seq: 0, draft: {}, busy: {},
+    sq: '', sr: null, shist: [], sbusy: '', sseq: 0 };
   const V = { yes: ['yes', '✅ Did it'], partly: ['partly', '⚠️ Partly'], no: ['no', '❌ Didn\'t do it'], waiting: ['waiting', '⏳ Waiting on you'] };
   const ICON = { Slack: '💬', Gmail: '✉️', Linear: '🎫', Notion: '📄', Calendar: '📅', GitHub: '🐙', 'Claude Docs': '📝' };
   const ago = t => { if (!t) return ''; const s = Date.now() / 1000 - t; if (s < 60) return 'just now'; if (s < 3600) return Math.round(s / 60) + 'm ago';
@@ -118,15 +138,18 @@
   const srcName = s => s.kind === 'chat' ? ((s.who ? s.who + ' · ' : '') + (s.name || 'Chat')) : (s.name || 'Terminal');
   const chipOf = (a, i, id) => `<button type="button" class="tt-act${a.ok === false ? ' tt-fail' : ''}" data-id="${esc(id)}" data-a="${i}" title="See the full ${esc(a.kind)}">${ICON[a.svc] || '•'} ${esc(a.verb)} ${esc(a.kind)}${a.to ? ' → ' + esc(a.to) : ''}${a.ok === false ? ' (failed)' : ''}</button>`;
 
-  function rowHtml(x) { const did = x.check && x.check.did ? x.check.did : (x.reply || (x.status === 'working' ? 'Still working on it…' : '')); const acts = x.acts || [];
+  function rowHtml(x, why) { const did = x.check && x.check.did ? x.check.did : (x.reply || (x.status === 'working' ? 'Still working on it…' : '')); const acts = x.acts || [];
     return `<div class="tt-row${ok(x) ? ' tt-ok' : bad(x) ? ' tt-bad' : ''}" data-id="${esc(x.id)}" role="button" tabindex="0">
       <div class="tt-ask"><small>You asked</small>${esc(x.ask || '(no words)')}</div><div class="tt-when">${esc(ago(x.at))}<br>${badge(x)}</div>
       ${did ? `<div class="tt-did"><small>It did</small>${esc(did)}</div>` : ''}
       ${acts.length ? `<div class="tt-acts">${acts.map((a, i) => chipOf(a, i, x.id)).join('')}</div>` : ''}
-      ${x.dupes ? `<div class="tt-warn">⚠ You asked this in ${x.dupes + 1} windows</div>` : ''}</div>`; }
+      ${x.dupes ? `<div class="tt-warn">⚠ You asked this in ${x.dupes + 1} windows</div>` : ''}
+      ${why !== undefined ? `<div class="tt-src">${x.src && x.src.kind === 'chat' ? '💬' : '⌨'} ${esc(srcName(x.src || {}))}</div>${why ? `<div class="tt-why"><b>Why this one:</b> ${esc(why)}</div>` : ''}` : ''}</div>`; }
 
-  function listHtml() { let xs = S.list; if (S.show === 'bad') xs = xs.filter(bad); else if (S.show === 'sent') xs = xs.filter(sent); else if (S.show === 'needs') xs = xs.filter(needs);
-    if (!xs.length) return `<div class="tt-empty">${S.list.length ? 'Nothing here for this filter.' : 'Loading your tasks…'}</div>`;
+  const words = q => (q || '').toLowerCase().split(/[^a-z0-9#@.-]+/).filter(w => w.length > 1);
+  const hit = (x, ws) => { const h = [x.ask, x.reply, x.check && x.check.did, x.src && x.src.name, ...(x.acts || []).map(a => a.svc + ' ' + a.kind + ' ' + a.to)].join(' ').toLowerCase(); return ws.every(w => h.includes(w)); };
+  function listHtml() { if (S.sr || S.sbusy) return searchHtml(); let xs = S.list; const ws = words(S.sq); if (ws.length) xs = xs.filter(x => hit(x, ws)); if (S.show === 'bad') xs = xs.filter(bad); else if (S.show === 'sent') xs = xs.filter(sent); else if (S.show === 'needs') xs = xs.filter(needs);
+    if (!xs.length) return `<div class="tt-empty">${ws.length && S.list.length ? 'No task has those words here. Press Enter and Claude will look by meaning, across the last week.' : S.list.length ? 'Nothing here for this filter.' : 'Loading your tasks…'}</div>`;
     const groups = new Map(); xs.forEach(x => { const k = x.sid; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
     return [...groups.values()].map(g => { const s = g[0].src; const canOpen = (s.kind === 'terminal' && s.live && s.wid) || (s.kind === 'chat' && s.chat);
       const allOk = g.every(ok);
@@ -137,6 +160,7 @@
     pane.innerHTML = `<div class="tt-head"><b>📋 Tasks: what you asked, what it did</b><button type="button" class="tt-ib" data-x aria-label="Close tasks">×</button></div>
       <div class="tt-chips">${[['all', 'All'], ['bad', '❌ Not done right'], ['sent', '💬 Sent or drafted'], ['needs', '⏳ Waiting on you']].map(([k, l]) => `<button type="button" class="tt-chip" data-show="${k}" aria-pressed="${S.show === k}">${l} ${n[k]}</button>`).join('')}
         <select data-days aria-label="How far back">${[[0.5, 'Last 12 hours'], [1, 'Today + yesterday'], [3, 'Last 3 days'], [7, 'Last week']].map(([d, l]) => `<option value="${d}"${+S.days === d ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${srchHtml()}
       <div class="tt-body">${listHtml()}</div>`;
     const b = counts().bad; btn.innerHTML = '📋 Tasks' + (b ? `<span class="tt-n" title="${b} not done right">${b}</span>` : ''); }
 
@@ -161,6 +185,26 @@
     const o = pane.querySelector('.tt-msg.tt-open'); if (o) o.scrollIntoView({ block: 'center' });
     const ta = pane.querySelector('[data-q]'); if (ta && hadFocus) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
 
+  function srchHtml() { const follow = S.sr && S.sr.ask;
+    return `<div class="tt-srch"><input data-sq type="search" autocomplete="off" spellcheck="false" value="${esc(S.sq)}" placeholder="${follow ? 'Answer, or tell me more to narrow it down…' : S.sr ? 'Search again, or tell me more…' : '🔎 Search your tasks: who, what, which bug, when… (Enter = AI search)'}" aria-label="Search your tasks">
+      <button type="button" data-sgo${S.sbusy ? ' disabled' : ''}>${S.sbusy ? 'Looking…' : '🔎 AI search'}</button>${S.sr || S.sbusy || S.sq ? '<button type="button" class="tt-sec" data-sclear title="Clear the search">×</button>' : ''}</div>`; }
+  function searchHtml() { const r = S.sr;
+    const prev = S.shist.length ? `<div class="tt-prev">You searched: ${S.shist.map(h => '“' + esc(h.q) + '”').join(' → ')}${S.sbusy ? ' → “' + esc(S.sbusy) + '”' : ''}</div>` : '';
+    if (S.sbusy) return `${prev}<div class="tt-say tt-think">🤖 Looking through your tasks for “${esc(S.sbusy)}”…</div>${r ? r.matches.map(x => rowHtml(x, x.why)).join('') : ''}`;
+    if (r.error) return `${prev}<div class="tt-say tt-q2">${esc(r.error)}</div>`;
+    return `${prev}<div class="tt-say">🤖 ${esc(r.say)}${r.ai ? '' : '<small>Plain word match (Claude did not answer).</small>'}</div>
+      ${r.matches.map(x => rowHtml(x, x.why)).join('')}
+      ${r.ask ? `<div class="tt-say tt-q2">❓ ${esc(r.ask)}<small>Type your answer in the search box above and press Enter.</small></div>` : r.matches.length ? '<div class="tt-prev">Not it? Type more in the search box (e.g. “no, the Slack one from yesterday”) and press Enter.</div>' : ''}`; }
+  function aiSearch(q) { q = (q || '').trim(); if (!q || S.sbusy) return; const n = ++S.sseq;
+    if (S.sr && !S.sr.error) S.shist.push({ q: S.sr.q, say: [S.sr.say, S.sr.ask].filter(Boolean).join(' '), ns: S.sr.matches.map(x => x.n) });
+    S.sbusy = q; S.sq = ''; render(); const inp = pane.querySelector('[data-sq]'); if (inp) inp.focus();
+    fetch('/api/tasksearch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, days: Math.max(7, S.days), hist: S.shist }) }).then(r => r.json()).then(d => {
+      if (n !== S.sseq) return; S.sbusy = ''; S.sr = d.error ? { error: d.error, q, matches: [] } : Object.assign(d, { q }); if (!S.open && !pane.hidden) { const f = document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-sq]'); render(); if (f) { const i2 = pane.querySelector('[data-sq]'); if (i2) i2.focus(); } } })
+      .catch(() => { if (n !== S.sseq) return; S.sbusy = ''; S.sr = { error: 'Could not reach Cozeeclaw. Try again.', q, matches: [] }; if (!S.open) render(); }); }
+  function clearSearch() { S.sseq++; S.sq = ''; S.sr = null; S.shist = []; S.sbusy = ''; render(); const i = pane.querySelector('[data-sq]'); if (i) i.focus(); }
+  function bodyOnly() { const b = pane.querySelector('.tt-body'); if (b) b.innerHTML = listHtml(); const srow = pane.querySelector('.tt-srch'), inp = srow && srow.querySelector('[data-sq]');
+    if (srow) { const has = !!(S.sr || S.sbusy || S.sq), x = srow.querySelector('[data-sclear]'); if (has && !x) srow.insertAdjacentHTML('beforeend', '<button type="button" class="tt-sec" data-sclear title="Clear the search">×</button>'); if (!has && x) x.remove(); } }
+
   const SUGG = ['Was this done?', 'Why did I ask this?', 'What do you need from me?'];
   function chatHtml(x) { const id = x.id, busy = S.busy[id], hist = x.chat || [];
     const turns = hist.map(h => `<div class="tt-q">${esc(h.q)}</div><div class="tt-a">${h.verdict && V[h.verdict] ? `<span class="tt-v ${V[h.verdict][0]}">${h.verdict === 'yes' ? '✅ Done' : V[h.verdict][1]}</span><br>` : ''}${esc(h.a)}</div>`).join('');
@@ -181,7 +225,7 @@
     fetch('/api/taskmark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, verdict }) }).then(r => r.json()).then(d => {
       if (d.error) return; if (S.d && S.d.id === id) S.d.check = d.check; patchList(id, d.check); if (S.open === id) renderDetail(); render0(); if (!d.check) pollCheck(id, 0); }); }
 
-  function load() { const n = ++S.seq; return fetch('/api/tasks?days=' + S.days).then(r => r.json()).then(d => { if (n !== S.seq || !d.tasks) return; S.list = d.tasks; if (!pane.hidden && !S.open) { const sc = pane.querySelector('.tt-body'), top = sc ? sc.scrollTop : 0; render(); const sc2 = pane.querySelector('.tt-body'); if (sc2) sc2.scrollTop = top; } else render(); }).catch(() => {}); }
+  function load() { const n = ++S.seq; return fetch('/api/tasks?days=' + S.days).then(r => r.json()).then(d => { if (n !== S.seq || !d.tasks) return; S.list = d.tasks; if (!pane.hidden && !S.open && document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-sq]')) { if (!S.sr && !S.sbusy) bodyOnly(); render0(); } else if (!pane.hidden && !S.open) { const sc = pane.querySelector('.tt-body'), top = sc ? sc.scrollTop : 0; render(); const sc2 = pane.querySelector('.tt-body'); if (sc2) sc2.scrollTop = top; } else render(); }).catch(() => {}); }
   function openTask(id, ai) { S.open = id; S.d = null; S.act = ai == null ? -1 : ai; render(); fetch('/api/task?id=' + encodeURIComponent(id)).then(r => r.json()).then(d => { if (S.open !== id) return; S.d = d; renderDetail(); if (!d.check && d.status !== 'working') pollCheck(id, 0); }).catch(() => { S.d = { error: 'Could not load that task.' }; renderDetail(); }); }
   function pollCheck(id, n) { if (n > 12) return; setTimeout(() => { if (S.open !== id || pane.hidden) return; fetch('/api/task?id=' + encodeURIComponent(id)).then(r => r.json()).then(d => { if (S.open !== id) return; if (d.check) { S.d = d; const sc = pane.querySelector('.tt-body'), top = sc ? sc.scrollTop : 0; renderDetail(); const sc2 = pane.querySelector('.tt-body'); if (sc2) sc2.scrollTop = top; } else pollCheck(id, n + 1); }); }, 5000); }
   function show(on) { pane.hidden = !on; btn.setAttribute('aria-pressed', String(on)); clearInterval(S.timer); if (on) { const mp = document.querySelector('.mn-pane'); if (mp && !mp.hidden) { const mb = document.querySelector('.mn-btn'); if (mb) mb.click(); } render(); load(); S.timer = setInterval(() => { if (!S.open) load(); }, 15000); } }
@@ -189,12 +233,15 @@
 
   btn.addEventListener('click', () => { if (UI.sfx) UI.sfx('click'); show(pane.hidden); });
   pane.addEventListener('change', e => { if (e.target.matches('[data-days]')) { S.days = +e.target.value; localStorage.setItem('tt-days', S.days); S.list = []; render(); load(); } });
-  pane.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('tt-row')) openTask(e.target.dataset.id); if (e.key === 'Escape') { if (S.open) { S.open = null; pane.classList.remove('tt-green'); render(); } else show(false); e.stopPropagation(); return; }
+  pane.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('tt-row')) openTask(e.target.dataset.id); if (e.key === 'Escape' && e.target.matches('[data-sq]') && (S.sq || S.sr || S.sbusy)) { clearSearch(); e.stopPropagation(); return; } if (e.key === 'Escape') { if (S.open) { S.open = null; pane.classList.remove('tt-green'); render(); } else show(false); e.stopPropagation(); return; }
+    if (e.target.matches('[data-sq]')) { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); aiSearch(e.target.value); } return; }
     if (e.target.matches('[data-q]')) { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); askTask(e.target.value); } } });
-  pane.addEventListener('input', e => { if (e.target.matches('[data-q]') && S.d) { S.draft[S.d.id] = e.target.value; e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; } });
-  ['keyup', 'keypress'].forEach(k => pane.addEventListener(k, e => { if (e.target.matches('[data-q]')) e.stopPropagation(); }));
+  pane.addEventListener('input', e => { if (e.target.matches('[data-sq]')) { S.sq = e.target.value; bodyOnly(); return; } if (e.target.matches('[data-q]') && S.d) { S.draft[S.d.id] = e.target.value; e.target.style.height = 'auto'; e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px'; } });
+  ['keyup', 'keypress'].forEach(k => pane.addEventListener(k, e => { if (e.target.matches('[data-q], [data-sq]')) e.stopPropagation(); }));
   pane.addEventListener('click', e => { const t = e.target;
     if (t.closest('[data-x]')) return show(false);
+    if (t.closest('[data-sgo]')) { const i = pane.querySelector('[data-sq]'); return aiSearch(i && i.value); }
+    if (t.closest('[data-sclear]')) return clearSearch();
     if (t.closest('[data-back]')) { S.open = null; S.d = null; pane.classList.remove('tt-green'); render(); load(); return; }
     const sg = t.closest('[data-sugg]'); if (sg) return askTask(sg.dataset.sugg);
     if (t.closest('[data-send]')) { const ta = pane.querySelector('[data-q]'); return askTask(ta && ta.value); }
