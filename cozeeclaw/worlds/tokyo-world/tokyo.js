@@ -371,7 +371,11 @@
        More than 6 windows open = one character per window anyway. */
     const stay = g => g.filter(was).concat(g.filter(it => !was(it))), wins = list.filter(it => it.term), cl = list.filter(it => !it.term);
     const work = cl.filter(busy), ask = cl.filter(it => !busy(it) && needs(it));
-    const keep = (wins.length || work.length || ask.length ? stay(wins).concat(stay(work), stay(ask)) : stay(list)).slice(0, Math.max(BUSY_MAX, wins.length)), kk = new Set(keep.map(it => it.key));      // windows, then working chats, then needs-you
+    /* Jam 460008d3 (Cory, 23 Dec 2026): "Misty is working ... where is she? tasks that are still doing stuff need to be on screen 100 percent".
+       Six open Terminal windows filled the 6 and the cut dropped every working chat. Now every window AND every working chat is always out, never cut;
+       needs-you chats fill what is left of the 6. */
+    const must = stay(wins).concat(stay(work));
+    const keep = must.length || ask.length ? must.concat(stay(ask).slice(0, Math.max(0, BUSY_MAX - must.length))) : stay(list).slice(0, BUSY_MAX), kk = new Set(keep.map(it => it.key));      // windows + working chats (uncapped), then needs-you
     /* Jam c8921846 (Cory, 23 Dec 2026): "I always want six people out there no matter what, even if they're not doing anything ... at least the minimum".
        Fewer than 6 out = top up to 6: resting chats first (whoever is already out keeps their spot), then cast members with no chat yet (one idle slot each).
        6 is a floor, not a cap: more than 6 Terminal windows still means one character per window. */
