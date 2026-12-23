@@ -613,7 +613,7 @@
     if (AR.phase === 'exit' && AR.winner === a) { const [l, r] = lane(AR.d, AR.base * .16), ex = Math.max(l, Math.min(r, cx + AR.sideA * (gap + AR.base * 1.5))); a.ar = { x: ex, d: AR.d, face: -AR.sideA, run: true, role: 'out' }; }      // the winner steps out of the ring…
     crowd(L.filter(o => o !== a && o !== b));
     const MVd = window.TK_MOVES;
-    if (AR.phase === 'gather') { if ((there(a) && there(b)) || AR.t > 7) { if (AR.round) AR.msg = { txt: 'Again!', t: 0, dur: 1.1 }; else { AR.msg = null; AR.vs = { a, b, t: 0, dur: 2.9 }; } setPhase('ready'); } }
+    if (AR.phase === 'gather') { art(a.r); art(b.r); if ((there(a) && there(b)) || AR.t > 7) { if (AR.round) AR.msg = { txt: 'Again!', t: 0, dur: 1.1 }; else { AR.msg = null; AR.vs = { a, b, t: 0, dur: 2.9 }; } setPhase('ready'); } }
     else if (AR.phase === 'ready') { if (!AR.vs && AR.t > 1.3) throwNow(MVd, a, b, L); }
     else if (AR.phase === 'round') { [a, b].forEach(o => { const other = o === a ? b : a; if (o.wait && !other.go && !other.mv && AR.t > .6) { o.wait = false; o.go = true; } });
       if ((AR.t > .9 && !a.mv && !b.mv && !a.go && !b.go && !a.wait && !b.wait) || AR.t > 24) { a.wait = b.wait = false; result(a, b); } }
@@ -659,6 +659,27 @@
   function ringCall(dt) { vsCard(dt); scoreBoard(); winCard(dt); const m = AR.msg; if (!m) return; m.t += dt; if (m.t > m.dur) { AR.msg = null; return; } const k = Math.min(1, m.t * 8), y = feetY(AR.d) - AR.base * 1.5;
     ctx.save(); ctx.globalAlpha = Math.min(1, (m.dur - m.t) * 5); bubble(AR.cx + nearOff, y - (1 - k) * 12, m.txt, '#ffd23e', '#2a1a00', 16); ctx.restore(); }
   /* Jam 44822a2a: "as people come in, cool graphics: Luffy versus Itadori". Two name plates slam in from the sides with each fighter's portrait, a big VS pops in the middle with a flash */
+  /* REAL ANIME PICTURES on the VS and WINS cards (Cory, 23 Dec 2026, Jam 01d2c71b): each fighter's own picture from their anime, looked up once on AniList
+     (public GraphQL API, open CORS) by anime title + character name, cached in localStorage 'tokyo-art' {"Name|Anime": url | ""}. Nothing is stored in the repo.
+     art(r) returns a loaded Image or null; until then (or if nothing matched) the cards keep drawing the chibi sprite. Misses retry after a day. */
+  const ART = {}, ART_KEY = 'tokyo-art', ART_Q = 'query($s:String){Page(perPage:3){media(search:$s,type:ANIME,sort:SEARCH_MATCH){title{romaji english} characters(perPage:50,sort:[ROLE,FAVOURITES_DESC]){nodes{name{full alternative} image{large}}}}}}', ART_C = 'query($s:String){Page(perPage:8){characters(search:$s,sort:FAVOURITES_DESC){name{full alternative} image{large} media(perPage:4){nodes{title{romaji english}}}}}}';
+  function artCache() { try { return JSON.parse(localStorage.getItem(ART_KEY) || '{}') || {}; } catch (e) { return {}; } }
+  function artNorm(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ou/g, 'o').replace(/uu/g, 'u').replace(/[^a-z0-9]/g, ''); }
+  function artHit(c, name) { const want = artNorm(name), all = [c.name.full].concat(c.name.alternative || []).filter(Boolean); if (!want) return false; return all.some(n => artNorm(n) === want || String(n).split(/[\s,.\-]+/).some(t => artNorm(t) === want)) || (name.includes(' ') && all.some(n => name.split(/\s+/).every(t => artNorm(n).includes(artNorm(t))))); }
+  async function artGql(query, s) { const res = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables: { s } }) }); if (!res.ok) throw new Error('anilist ' + res.status); return (await res.json()).data; }
+  async function artFind(r) { const name = r.name || '', anime = r.anime || '';
+    if (anime) { const d = await artGql(ART_Q, anime); for (const m of (d && d.Page && d.Page.media) || []) { const c = ((m.characters && m.characters.nodes) || []).find(c => artHit(c, name)); if (c && c.image && c.image.large) return c.image.large; } }
+    const d = await artGql(ART_C, name), list = ((d && d.Page && d.Page.characters) || []).filter(c => artHit(c, name) && c.image && c.image.large), an = artNorm(anime);
+    const inAnime = c => ((c.media && c.media.nodes) || []).some(m => [m.title.romaji, m.title.english].some(tt => { const n = artNorm(tt); return n && an && (n.includes(an) || an.includes(n)); }));
+    const c = list.find(inAnime) || (anime ? null : list[0]); return c ? c.image.large : ''; }
+  function artLoad(k, url) { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { ART[k].im = im; }; im.onerror = () => { ART[k].im = null; }; im.src = url; }
+  function art(r) { if (!r || !r.name || r.img) return null; const k = r.name + '|' + (r.anime || ''); let a = ART[k];
+    if (!a) { a = ART[k] = { im: null }; const hit = artCache()[k];
+      if (typeof hit === 'string' && hit) artLoad(k, hit);
+      else if (!(hit && hit.miss && Date.now() - hit.miss < 864e5)) artFind(r).then(url => { const c = artCache(); c[k] = url || { miss: Date.now() }; try { localStorage.setItem(ART_KEY, JSON.stringify(c)); } catch (e) {} if (url) artLoad(k, url); }).catch(() => { setTimeout(() => { delete ART[k]; }, 60000); }); }
+    return a.im && a.im.complete && a.im.naturalWidth ? a.im : null; }
+  function artDraw(im, x, y, w, h, fy) { const nw = im.naturalWidth, nh = im.naturalHeight, ar = w / h; let sw = nw, sh = nw / ar; if (sh > nh) { sh = nh; sw = nh * ar; } const sx = (nw - sw) / 2, sy = Math.max(0, Math.min(nh - sh, nh * (fy || 0))); ctx.drawImage(im, sx, sy, sw, sh, x, y, w, h); }
+  window.TK_ART = { art, find: artFind, cache: artCache, mem: ART };
   function vsCard(dt) { const v = AR.vs; if (!v) return; v.t += dt; if (v.t > v.dur) { AR.vs = null; return; }
     const ease = p => 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3), k = ease(v.t / .42), out = Math.min(1, (v.dur - v.t) / .35), Lf = v.a.x <= v.b.x ? v.a : v.b, Rf = Lf === v.a ? v.b : v.a;
     const cx = AR.cx + nearOff, pw = Math.max(170, Math.min(W * .27, 260)), ph = Math.max(74, Math.min(100, H * .12)), sk = ph * .28, cy = Math.max(ph * .5 + 64, feetY(AR.d) - AR.base * 1.5 - ph * .55);
@@ -669,7 +690,8 @@
       ctx.save(); ctx.beginPath(); ctx.moveTo(l + sk, top); ctx.lineTo(rt + sk, top); ctx.lineTo(rt - sk, bot); ctx.lineTo(l - sk, bot); ctx.closePath();
       const gr = ctx.createLinearGradient(sd < 0 ? l : rt, top, sd < 0 ? rt : l, bot); gr.addColorStop(0, hexA(col, .95)); gr.addColorStop(1, 'rgba(20,10,30,.95)'); ctx.fillStyle = gr;
       ctx.shadowColor = col; ctx.shadowBlur = 22; ctx.fill(); ctx.shadowBlur = 0; ctx.lineWidth = 3; ctx.strokeStyle = '#fffaf0'; ctx.stroke(); ctx.clip();
-      const im = sprite(r).stand; if (im && im.complete && im.naturalWidth) { const ih = ph * 2.1, iw = ih * 136 / 188, px = sd < 0 ? l + sk * .2 : rt - sk * .2 - iw, py = top - ph * .06; ctx.save(); if (sd > 0) { ctx.translate(px + iw / 2, 0); ctx.scale(-1, 1); ctx.translate(-(px + iw / 2), 0); } ctx.drawImage(im, px, py, iw, ih); ctx.restore(); }
+      const pic = art(r); if (pic) { const iw = ph * 1.05, px = sd < 0 ? l - sk : rt + sk - iw; artDraw(pic, px, top, iw, ph, .02); const fg = ctx.createLinearGradient(sd < 0 ? px + iw : px, 0, sd < 0 ? px + iw * .72 : px + iw * .28, 0); fg.addColorStop(0, hexA(col, .9)); fg.addColorStop(1, hexA(col, 0)); ctx.fillStyle = fg; ctx.fillRect(px, top, iw, ph); }
+      const im = pic ? null : sprite(r).stand; if (im && im.complete && im.naturalWidth) { const ih = ph * 2.1, iw = ih * 136 / 188, px = sd < 0 ? l + sk * .2 : rt - sk * .2 - iw, py = top - ph * .06; ctx.save(); if (sd > 0) { ctx.translate(px + iw / 2, 0); ctx.scale(-1, 1); ctx.translate(-(px + iw / 2), 0); } ctx.drawImage(im, px, py, iw, ih); ctx.restore(); }
       const tx = sd < 0 ? rt - sk - 10 : l + sk + 10; ctx.textAlign = sd < 0 ? 'right' : 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
       ctx.font = `italic 900 ${Math.round(ph * .3)}px system-ui, -apple-system, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = '#1a0c06'; ctx.strokeText(r.name.toUpperCase(), tx, cy + ph * .04); ctx.fillStyle = '#ffffff'; ctx.fillText(r.name.toUpperCase(), tx, cy + ph * .04);
       ctx.font = `800 ${Math.round(ph * .15)}px system-ui, -apple-system, sans-serif`; ctx.fillStyle = 'rgba(255,250,240,.85)'; ctx.fillText(r.anime || '', tx - sd * sk * .35, cy + ph * .3); ctx.restore(); };
@@ -696,7 +718,8 @@
     ctx.shadowColor = '#ffc400'; ctx.shadowBlur = 34; ctx.fillStyle = '#ffd23e'; rr(ctx, -S / 2 - 8, -S / 2 - 8, S + 16, S + 16, 16); ctx.fill(); ctx.shadowBlur = 0;
     ctx.fillStyle = '#fffaf0'; rr(ctx, -S / 2 - 3, -S / 2 - 3, S + 6, S + 6, 12); ctx.fill();
     rr(ctx, -S / 2, -S / 2, S, S, 10); ctx.save(); ctx.clip(); const bg = ctx.createRadialGradient(0, S * .1, S * .1, 0, 0, S * .8); bg.addColorStop(0, hexA(col, .95)); bg.addColorStop(1, '#1a0c2e'); ctx.fillStyle = bg; ctx.fillRect(-S / 2, -S / 2, S, S);
-    const im = sprite(r).stand; if (im && im.complete && im.naturalWidth) { const nw = im.naturalWidth, nh = im.naturalHeight || nw * 188 / 136, sw = nw * .78, sx = (nw - sw) / 2, sy = nh * .01; ctx.drawImage(im, sx, sy, sw, sw, -S / 2, -S / 2 + S * .04, S, S); }
+    const pic = art(r); if (pic) artDraw(pic, -S / 2, -S / 2, S, S, .03);
+    const im = pic ? null : sprite(r).stand; if (im && im.complete && im.naturalWidth) { const nw = im.naturalWidth, nh = im.naturalHeight || nw * 188 / 136, sw = nw * .78, sx = (nw - sw) / 2, sy = nh * .01; ctx.drawImage(im, sx, sy, sw, sw, -S / 2, -S / 2 + S * .04, S, S); }
     if (v.t < .45) { ctx.fillStyle = 'rgba(255,255,255,' + (1 - v.t / .45) + ')'; ctx.fillRect(-S / 2, -S / 2, S, S); }
     ctx.restore(); ctx.restore();
     const vt = v.t - .32; if (vt > 0) { const pop = 1 + 1.4 * (1 - ease(vt / .26)), fs = Math.max(30, Math.min(56, S * .3)), ty = cy + S / 2 + fs * .78;
