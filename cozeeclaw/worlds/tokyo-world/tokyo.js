@@ -809,7 +809,7 @@
       <div class="tkt-row tkt-wait" id="tksum"><small>What it's doing</small>${esc(w.recap ? clip(w.recap, 170) : 'Reading the window')}</div>
       <div class="tkt-row tkt-ask" id="tkask" hidden><small>Needs from you</small><span></span></div>
       <div class="tkt-opts" id="tkopts"></div>
-      <div class="tkt-quick"><button type="button" id="tkneed" title="Ask Claude what it needs from you">❓ ${esc(NEED_Q)}</button></div>
+      <div class="tkt-quick"><button type="button" id="tkneed" title="Ask Claude what it needs from you">❓ ${esc(NEED_Q)}</button><button type="button" class="tkt-chrome" id="tkchrome" hidden title="Bring forward the Chrome tab this Claude used last">🧭 Open its Chrome tab</button></div>
       <form id="tkreply" autocomplete="off"><textarea id="tktext" rows="1" placeholder="Your answer…" aria-label="Your answer" spellcheck="true"></textarea><button type="button" class="tkt-mic" id="tkmic" aria-pressed="false" title="Say it">🎤</button><button type="submit" class="tkt-send" id="tksend">Send</button></form>
       <div class="tkt-msg${note && note.err ? ' tkt-err' : ''}" id="tkmsg2" aria-live="polite">${esc(note ? note.text : '')}</div>
       <details id="tksaid" hidden><summary>What Claude said last</summary><div class="tkt-said"></div></details>
@@ -827,6 +827,7 @@
       opts.innerHTML = (d.options || []).map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join('');
       if (d.said) { said.hidden = false; said.querySelector('.tkt-said').textContent = d.said; if (!d.ask) said.open = true; }
       { const nq = tdlg.querySelector('#tkneed'); if (nq) nq.disabled = !d.canReply; }
+      { const cb = tdlg.querySelector('#tkchrome'); if (cb) cb.hidden = !d.chrome; }      /* 🧭 the tab it wants him to click in (Jam c9cd66fc) */
       send.disabled = !d.canReply; send.title = d.canReply ? 'Sends your answer to Claude in that window; it carries on there' : (d.state === 'working' ? 'Claude is busy in that window right now' : 'Open the window to answer there');
       if (!d.canReply && d.state === 'working') say('Claude is working in this window right now. You can answer when it stops.');
       if ((d.pending || (d.draft && d.draft.sent !== true && (d.draft.pending || Date.now() / 1000 - d.draft.checked > 60))) && n < 60) tPoll = setTimeout(() => loadBrief(id, n + 1), 2500); }).catch(() => {}); }
@@ -876,7 +877,12 @@
   /* Cory's Jam 0c298700 (15 Dec 2026): the chat panel (Plain Claude chat and every other chat) gets the same 🎤 as the Talk card, and both get a
      one-tap "What do you need from me?" because he asks it all the time. In the panel it sends like Enter would; on the Talk card it is a ready answer. */
   const NEED_Q = 'What do you need from me?';
-  window.TK_IN = { made, charOf, assign, makeMic, NEED_Q, mapOf: id => MAP[id], pend: k => { pendingChar = k; }, pop: id => { const o = slots[id]; if (o) { o.pop = 1; o.hop = 1; } }, del: c => { c.state = 'gone'; UI.dropChat(c, false); delete MAP[c.id]; saveMap(); UI.news(); } };      // for card.js
+  /* 🧭 Open its Chrome tab (Cory's Jam c9cd66fc, 23 Dec 2026: "which Chrome tab? put a button here ... I have so many tabs open"):
+     the helper brings forward the tab this Claude used last (chrometabs.show); shared by the Terminal card and card.js */
+  function chromeTab(sid, say) { if (!sid) return say('No Claude to find a tab for.', true); if (UI.sfx) UI.sfx('click'); say('Opening its Chrome tab…');
+    fetch('/api/chrometab', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid }) }).then(x => x.json())
+      .then(d => say(d.error || (d.reopened ? 'Its tab was closed, so I opened its page again in Chrome ✓' : 'Its Chrome tab is in front ✓' + (d.tabs > 1 ? ` (it used ${d.tabs} tabs; this is the latest)` : '')), !!d.error)).catch(() => say('Could not reach the helper.', true)); }
+  window.TK_IN = { chromeTab, made, charOf, assign, makeMic, NEED_Q, mapOf: id => MAP[id], pend: k => { pendingChar = k; }, pop: id => { const o = slots[id]; if (o) { o.pop = 1; o.hop = 1; } }, del: c => { c.state = 'gone'; UI.dropChat(c, false); delete MAP[c.id]; saveMap(); UI.news(); } };      // for card.js
   document.head.insertAdjacentHTML('beforeend', `<style>
     .chat form .tk-cmicw { display:flex; flex:none; }
     .chat form .tk-cmic, .chat form .tk-cmic:hover { all:unset; cursor:pointer; width:44px; height:44px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:19px; background:#ffffff; border:2px solid var(--line, #dfe6da); box-sizing:border-box; transition:transform .2s; }
@@ -885,7 +891,7 @@
     .tk-cbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 12px 0; } .tk-cbar[hidden] { display:none; }
     .tk-cbar .tk-cq { all:unset; cursor:pointer; padding:6px 12px; border-radius:999px; font-size:13px; font-weight:700; background:#fff4c2; border:1px solid #e9c64a; color:#5a4300; } .tk-cbar .tk-cq:hover { background:#ffe98a; } .tk-cbar .tk-cq[hidden] { display:none; }
     .tk-cbar .tk-cnote { font-size:12.5px; color:var(--soft, #5f6b63); } .tk-cbar .tk-cnote.tkt-err { color:#c2334a; } body.dusky .tk-cbar .tk-cnote { color:#c9d2cb; }
-    .tk-talk .tkt-quick { display:flex; margin-top:10px; } .tk-talk .tkt-quick button { all:unset; cursor:pointer; padding:7px 13px; border-radius:999px; font-size:13px; font-weight:800; background:#ffd98a; color:#3a2a00; } .tk-talk .tkt-quick button:hover { background:#ffe7ad; } .tk-talk .tkt-quick button[disabled] { opacity:.45; cursor:default; }
+    .tk-talk .tkt-quick { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } .tk-talk .tkt-quick button.tkt-chrome { background:#ff9d4d; color:#3a1a00; } .tk-talk .tkt-quick button.tkt-chrome:hover { background:#ffb877; } .tk-talk .tkt-quick button[hidden] { display:none; } .tk-talk .tkt-quick button { all:unset; cursor:pointer; padding:7px 13px; border-radius:999px; font-size:13px; font-weight:800; background:#ffd98a; color:#3a2a00; } .tk-talk .tkt-quick button:hover { background:#ffe7ad; } .tk-talk .tkt-quick button[disabled] { opacity:.45; cursor:default; }
   </style>`);
   { const f = document.getElementById('chatf'), i = document.getElementById('chati'), chatEl = document.getElementById('chat'), msgsEl = document.getElementById('msgs');
     if (f && i) { const send = f.querySelector(':scope > button');
@@ -909,6 +915,7 @@
     if (b.dataset.close !== undefined) { stopMic(); tdlg.hidden = true; return; }
     if (b.id === 'tkmic') return talkMic.toggle();
     if (b.id === 'tkneed') return b.disabled ? null : sendReply(NEED_Q);
+    if (b.id === 'tkchrome') { const w = TERMS.find(x => x.id === tFor); return chromeTab(w && w.sid, say); }
     if (b.dataset.o) return sendReply(b.dataset.o);
     if (!b.dataset.t || !tFor) return; const id = tFor, a = b.dataset.t, w = TERMS.find(x => x.id === id); if (UI.sfx) UI.sfx('click');
     if (a === 'close' || a === 'show') { stopMic(); tdlg.hidden = true; }

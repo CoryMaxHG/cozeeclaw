@@ -25,6 +25,7 @@ WAIT_MAX_H = 24            # a Claude waiting on Cory keeps its tabs this long a
 EVERY = 60                 # seconds between sweeps
 LOOK_BACK_DAYS = 3         # chat files older than this cannot hold a tab of the running Chrome
 _TAB = re.compile(r'tabId"?\s*[:=]?\s*"?(\d{6,})')
+_TAB_URL = re.compile(r'tabId"?\s*[:=]?\s*"?(\d{6,})[^\n]{0,300}?(https?://[^\s"\\)<>]+)')      # "tabId N: "title" (https://…)" and {"tabId": N, "url": …}
 
 _lock = threading.Lock()
 _files = {}                # chat file -> {'off': bytes read, 'sid': session, 'uses': set(tool_use ids), 'tabs': {tab: last time}}
@@ -64,11 +65,11 @@ def _read(path):
     if f is None:
         parts = os.path.relpath(path, PROJECTS).split(os.sep)
         sid = parts[1] if 'subagents' in parts else os.path.splitext(parts[-1])[0]
-        f = _files[path] = {'off': 0, 'sid': sid, 'uses': set(), 'tabs': {}}
+        f = _files[path] = {'off': 0, 'sid': sid, 'uses': set(), 'tabs': {}, 'urls': {}}
     try:
         size = os.path.getsize(path)
         if size < f['off']:
-            f.update(off=0, uses=set(), tabs={})
+            f.update(off=0, uses=set(), tabs={}, urls={})
         if size == f['off']:
             return f
         with open(path, 'rb') as fh:
@@ -102,6 +103,8 @@ def _read(path):
                 continue
             for t in _TAB.findall(text):
                 f['tabs'][t] = max(f['tabs'].get(t, 0), at)
+            for t, u in _TAB_URL.findall(text.replace('\\/', '/')):
+                f['urls'][t] = u.rstrip('.,;')      # the page it last had there: if the tab goes, show() finds or reopens it
     return f
 
 
@@ -187,6 +190,30 @@ return out''')
     return rows, front
 
 
+def _q(s):
+    return str(s).replace('\\', '\\\\').replace('"', '\\"')
+
+
+def _tab_urls():
+    """[(window id, tab id, url)] for every Chrome tab."""
+    s = _osa('''set out to ""
+tell application "Google Chrome"
+  set wids to id of every window
+  repeat with i from 1 to count of wids
+    set wi to item i of wids
+    try
+      set tids to id of every tab of window id wi
+      set us to URL of every tab of window id wi
+      repeat with j from 1 to count of tids
+        set out to out & wi & "|" & (item j of tids) & "|" & (item j of us) & linefeed
+      end repeat
+    end try
+  end repeat
+end tell
+return out''')
+    return [tuple(l.split('|', 2)) for l in (s or '').splitlines() if l.count('|') >= 2]
+
+
 def _close(ids):
     closed = []
     for wid, tid in ids:
@@ -226,6 +253,84 @@ def sweep(only_sid=None):
             _last.update(at=time.time(), closed=closed)
             print(f'chrometabs: closed {len(closed)} Claude tab(s)', flush=True)
         return {'closed': len(closed)}
+
+
+_has = {}                  # sid -> (checked at, has tabs): the cards ask every few seconds
+
+
+def _times_of(sid, since):
+    """tab id -> when this session (or its subagents) last used it, since Chrome started. Call with _lock held."""
+    owners(since)
+    out = {}
+    for f in _files.values():
+        if f['sid'] == sid:
+            for t, at in f['tabs'].items():
+                if at >= since:
+                    out[t] = max(out.get(t, 0), at)
+    return out
+
+
+def has_tabs(sid):
+    """Did this Claude use a Chrome tab since Chrome started? Cheap (no AppleScript): the Talk card shows its 'Open its Chrome tab'
+    button on this (Cory's Jam c9cd66fc, 23 Dec 2026: "which Chrome tab? put a button here")."""
+    if not sid or sys.platform != 'darwin':
+        return False
+    c = _has.get(sid)
+    if c and time.time() - c[0] < 20:
+        return c[1]
+    since = _chrome_started()
+    with _lock:
+        v = bool(since and _times_of(sid, since))
+    _has[sid] = (time.time(), v)
+    return v
+
+
+def show(sid):
+    """Bring forward the Chrome tab this Claude used last (the one it is asking him to click in), un-minimizing its window."""
+    if not sid or sys.platform != 'darwin':
+        return 400, {'error': 'No Claude to find a tab for.'}
+    since = _chrome_started()
+    if since is None:
+        return 404, {'error': 'Chrome is not open.'}
+    with _lock:
+        times = _times_of(sid, since)
+        urls = {t: u for f in _files.values() if f['sid'] == sid for t, u in f.get('urls', {}).items() if t in times}
+    rows = _tab_urls()
+    where = {tid: wid for wid, tid, _ in rows}
+    open_ = sorted((t for t in times if t in where), key=lambda t: -times[t])
+    if not times:
+        return 404, {'error': 'This Claude has not used a Chrome tab.'}
+    if not open_:      # its tab is gone (closed by hand, or Chrome reloaded it): the same page in another tab, else open the page again
+        last = max((t for t in times if t in urls), key=lambda t: times[t], default=None)
+        u = urls.get(last, '')
+        if not u:
+            return 404, {'error': 'Its Chrome tab is already closed.'}
+        same = [(w, t) for w, t, x in rows if x == u] or [(w, t) for w, t, x in rows if x.split('?')[0].split('#')[0] == u.split('?')[0].split('#')[0]]
+        if not same:
+            if _osa(f'tell application "Google Chrome"\n  if (count of windows) is 0 then make new window\n  tell front window to make new tab with properties {{URL:"{_q(u)}"}}\n  activate\nend tell\nreturn "ok"') is None:
+                return 500, {'error': 'Its tab was closed and Chrome would not open the page again.'}
+            return 200, {'ok': True, 'reopened': u}
+        wid, tid = same[0]
+        open_ = [tid]
+    else:
+        wid = where[open_[0]]
+    tid = open_[0]
+    r = _osa(f'''tell application "Google Chrome"
+  set w to window id {wid}
+  set tids to id of every tab of w
+  repeat with j from 1 to count of tids
+    if (item j of tids) as text is "{tid}" then set active tab index of w to j
+  end repeat
+  try
+    if minimized of w then set minimized of w to false
+  end try
+  set index of w to 1
+  activate
+end tell
+return "ok"''')
+    if r is None:
+        return 500, {'error': 'Chrome did not let me switch to the tab.'}
+    return 200, {'ok': True, 'tabs': len(open_)}
 
 
 def close_for(sid):

@@ -1406,6 +1406,8 @@ def api(h, method, path, body):
         return meetnotes.get((qn.get('date') or [''])[0], show=(qn.get('show') or [''])[0] == '1')
     if method == 'POST' and u.path == '/api/jam':          # 🔴 Jam (Cory's Jam a95be5b0, 15 Dec 2026): bring Chrome forward and press its Jam toolbar button; he picks the window
         return jamclick.press(dry=bool(body.get('dry')))
+    if method == 'POST' and u.path == '/api/chrometab':     # 🧭 Open its Chrome tab (Cory's Jam c9cd66fc, 23 Dec 2026): the tab a card's Claude asks him to click in
+        return chrometabs.show(str(body.get('sid') or ''))
     if method == 'POST' and u.path == '/api/termcheck':      # 🧹 Check windows (Cory's Jam, 13 Dec 2026): close every finished one, count the ones that need him
         return 200, terminals.check_all()
     if u.path == '/api/termbrief':                          # Talk panel (Cory's Jam 70ca1a69, 13 Dec 2026): what a window is doing + the one thing it needs from him

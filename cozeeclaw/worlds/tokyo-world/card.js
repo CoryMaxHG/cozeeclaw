@@ -34,7 +34,7 @@
       <div class="tkt-row" id="tcsum"><small>What it's doing</small><span></span></div>
       <div class="tkt-row tkt-ask" id="tcask" hidden><small>Needs from you</small><span></span></div>
       <div class="tkt-opts" id="tcopts"></div>
-      <div class="tkt-quick" id="tcq" hidden><button type="button" id="tcneed" title="Ask Claude what it needs from you">❓ ${esc(IN.NEED_Q)}</button></div>
+      <div class="tkt-quick" id="tcq" hidden><button type="button" id="tcneed" title="Ask Claude what it needs from you">❓ ${esc(IN.NEED_Q)}</button><button type="button" class="tkt-chrome" id="tcchrome" hidden title="Bring forward the Chrome tab this Claude used last">🧭 Open its Chrome tab</button></div>
       <form id="tcform" autocomplete="off"><textarea id="tctext" rows="1" aria-label="Your answer" spellcheck="true"></textarea><button type="button" class="tkt-mic" id="tcmic" aria-pressed="false" title="Say it">🎤</button><button type="submit" class="tkt-send" id="tcsend">Send</button></form>
       <div class="tkt-msg" id="tcmsg" aria-live="polite"></div>
       <details id="tcsaid" hidden><summary>What Claude said last</summary><div class="tkt-said"></div></details>
@@ -53,7 +53,8 @@
     sum.classList.toggle('tkt-wait', !!(c && !busy && said && b && b.pending));
     const ak = q('#tcask'); ak.hidden = !ask; ak.lastChild.textContent = ask;
     const ob = q('#tcopts'), oh = opts.map(o => `<button type="button" data-o="${esc(o)}">${esc(o)}</button>`).join(''); if (ob.dataset.h !== oh) { ob.innerHTML = oh; ob.dataset.h = oh; }
-    q('#tcq').style.display = empty || busy ? 'none' : '';      // .tkt-quick is display:flex, which beats [hidden]
+    q('#tcq').style.display = empty || busy ? 'none' : '';
+    q('#tcchrome').hidden = !(b && b.chrome);      /* 🧭 the tab it wants him to click in (Jam c9cd66fc) */      // .tkt-quick is display:flex, which beats [hidden]
     const sd = q('#tcsaid'), sx = sd.querySelector('.tkt-said'); sd.hidden = !said; if (sx.textContent !== said) sx.textContent = said; if (said && !ask && !saidOpened) { sd.open = true; saidOpened = true; }
     q('#tctext').placeholder = empty ? 'What should Claude work on?' : busy ? 'Claude is working. Your message waits its turn…' : 'Your answer…';
     const fh = (c ? '<button type="button" data-a="full" title="The whole conversation, in the side panel">Open the full chat</button>' : '') + (busy ? '<button type="button" data-a="stop">■ Stop Claude</button>' : '') + (c ? '<button type="button" class="tkt-del" data-a="del">✕ Delete chat</button>' : '');
@@ -62,7 +63,7 @@
   /* the helper's one-line summary (terminals.chat_brief, the same haiku pass as the Terminal card), once per reply */
   function wantBrief(c, said) { const s = c.id + '|' + said.length + '|' + said.slice(-200); if (s === bSig) return; bSig = s; brief = null; bTry = 0; clearTimeout(bTimer); getBrief(c.id, s); }
   function getBrief(id, s) { const c = chatOf(id); if (!c || s !== bSig || dlg.hidden) return;
-    fetch('/api/chatbrief', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, title: c.title, recap: recapIn(lastOf(c, 0)), mine: strip(lastOf(c, 1)), said: strip(lastOf(c, 0)) }) })
+    fetch('/api/chatbrief', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, sid: c.session || '', title: c.title, recap: recapIn(lastOf(c, 0)), mine: strip(lastOf(c, 1)), said: strip(lastOf(c, 0)) }) })
       .then(x => x.ok ? x.json() : null).then(d => { if (!d || s !== bSig) return; brief = Object.assign(d, { sig: s }); fill(); if (d.pending && ++bTry < 30) bTimer = setTimeout(() => getBrief(id, s), 2500); }).catch(() => {}); }
 
   function show() { saidOpened = false; brief = null; bSig = ''; render(); fill(); dlg.hidden = false; clearInterval(tick); tick = setInterval(() => { if (!dlg.hidden) fill(); }, 1000); setTimeout(() => { const t = q('#tctext'); if (t) t.focus(); }, 30); }
@@ -88,6 +89,7 @@
     if (b.dataset.close !== undefined) return close();
     if (b.id === 'tcmic') return mic.toggle();
     if (b.id === 'tcneed') return send(IN.NEED_Q);
+    if (b.id === 'tcchrome') { const c = cid && chatOf(cid); return IN.chromeTab && IN.chromeTab(c && c.session, say); }
     if (b.dataset.o) return send(b.dataset.o);
     const a = b.dataset.a, c = cid && chatOf(cid); if (!a || !c) return; if (UI.sfx) UI.sfx('click');
     if (a === 'full') { close(true); return open0({ kind: 'chat', id: c.id, panel: true }); }

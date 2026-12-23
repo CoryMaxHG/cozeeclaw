@@ -251,6 +251,8 @@ def _look():
         title, recap, mt = _about(sid)
         if pid and live:
             st = live.get('status') or ''
+            if st in ('waiting', 'needs_input', 'permission') and mt and mt > (live.get('statusUpdatedAt') or 0) / 1000 + 30:
+                st = 'idle'      # stale flag: the chat moved on after it was set, so nothing is held on a prompt (Cory's Jam c9cd66fc, 23 Dec 2026)
             spinning = bool(_SPIN.match(name.split(' — ')[1] if ' — ' in name else '')) and not name.split(' — ')[1].startswith('✳') if ' — ' in name else False
             state = 'working' if st == 'busy' or spinning else 'waiting' if st in ('waiting', 'needs_input', 'permission') else 'idle'
         elif pid:
@@ -827,6 +829,7 @@ def chat_brief(body):
         threading.Thread(target=run, daemon=True).start()
     out = dict(b) if b else _guess(w, said)
     out['pending'] = not b and bool(said)
+    out['chrome'] = chrometabs.has_tabs(str(body.get('sid') or ''))      # 🧭 Open its Chrome tab (Jam c9cd66fc)
     return 200, out
 
 
@@ -848,7 +851,7 @@ def brief(wid):
     dr = drafts.look_soon(ds) if ds else None          # opening the card looks in Slack again (drafts.py)
     if dr and dr['sent'] is True:
         v, out['ask'], out['options'] = 'close', '', []
-    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=v, draft=dr,
+    out.update(id=wid, title=w.get('title'), recap=w.get('recap'), state=w.get('state'), verdict=v, draft=dr, chrome=chrometabs.has_tabs(w.get('sid')),
                said=(text or '')[-6000:], mine=mine, pending=not fresh and bool(w.get('sid') and text), canReply=bool(w.get('sid')) and w.get('state') != 'working')
     out.pop('mt', None)
     return 200, out
