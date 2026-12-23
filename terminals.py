@@ -861,6 +861,30 @@ def _as(s):
     return s.replace('\\', '\\\\').replace('"', '\\"')
 
 
+def _history(wid):
+    return _osa(f'tell application "Terminal" to get history of selected tab of window id {wid}', timeout=10) or ''
+
+
+def _start_failed(wid, tty, before, wait=12):
+    """'' once Claude is running on the window's tty; else what went wrong, in words for Cory (the window's own error line when it printed one)."""
+    end = time.time() + wait
+    while time.time() < end:
+        time.sleep(1)
+        if _claude_on_ttys().get(tty):
+            return ''
+        new = _history(wid)[before:]
+        if new.rstrip().endswith('%') and '\n' in new.strip():      # the shell prompt came back: Claude already quit
+            break
+    new = _history(wid)[before:]
+    if _claude_on_ttys().get(tty):
+        return ''
+    if 'EPERM' in new or "Can't read the current directory" in new:
+        return ('Claude could not start: macOS is blocking Terminal from your Desktop folder, so your answer never reached it. '
+                'Fix: System Settings › Privacy & Security › Files & Folders › Terminal › turn on "Desktop Folder" (or add Terminal under Full Disk Access), then send again.')
+    lines = [l.strip() for l in new.splitlines() if l.strip() and not l.rstrip().endswith('%') and 'claude --resume' not in l]
+    return 'Claude did not start in that window, so your answer never reached it.' + (' The window says: ' + lines[-1][:200] if lines else ' Open the window to see why.')
+
+
 def reply(wid, text):
     """Send Cory's answer to the window's Claude. Claude only takes a separate Enter as 'send' (see typein.py), and nothing outside
     the window can press keys in it without bringing Terminal forward, so: stop that Claude (its chat is saved) and start the same
@@ -892,7 +916,13 @@ def reply(wid, text):
         time.sleep(.4)                          # let the shell print its prompt again
     cwd = w.get('cwd') or _daily_folder()
     line = f"cd {shlex.quote(cwd)} && claude --resume {w['sid']} --dangerously-skip-permissions {shlex.quote(text)}"
+    before = len(_history(wid))
     _osa(f'tell application "Terminal" to do script "{_as(line)}" in selected tab of window id {wid}', timeout=15)
+    # Cory's Jam 5782cb99 (23 Dec 2026): every "Yes, build the test" died in the window with "Can't read the current directory (EPERM)"
+    # (macOS took Terminal's Desktop access away), yet the card said "Sent ✓" and kept asking. Now: did Claude really start?
+    err = _start_failed(wid, w['tty'], before)
+    if err:
+        return 502, {'error': err}
     with _lock:
         _done.discard(wid)
         if wid in _wins:
