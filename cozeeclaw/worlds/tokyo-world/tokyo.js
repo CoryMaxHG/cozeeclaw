@@ -372,6 +372,13 @@
     const stay = g => g.filter(was).concat(g.filter(it => !was(it))), wins = list.filter(it => it.term), cl = list.filter(it => !it.term);
     const work = cl.filter(busy), ask = cl.filter(it => !busy(it) && needs(it));
     const keep = (wins.length || work.length || ask.length ? stay(wins).concat(stay(work), stay(ask)) : stay(list)).slice(0, Math.max(BUSY_MAX, wins.length)), kk = new Set(keep.map(it => it.key));      // windows, then working chats, then needs-you
+    /* Jam c8921846 (Cory, 23 Dec 2026): "I always want six people out there no matter what, even if they're not doing anything ... at least the minimum".
+       Fewer than 6 out = top up to 6: resting chats first (whoever is already out keeps their spot), then cast members with no chat yet (one idle slot each).
+       6 is a floor, not a cap: more than 6 Terminal windows still means one character per window. */
+    if (keep.length < BUSY_MAX) { const add = it => { if (keep.length < BUSY_MAX && !kk.has(it.key)) { keep.push(it); kk.add(it.key); } }, outR = () => new Set(keep.filter(it => !it.term).map(it => it.r.key));
+      stay(list.filter(it => !kk.has(it.key))).forEach(add);
+      const chatR = new Set(Object.keys(byChar)), free = roster.filter(r => !chatR.has(r.key) && !outR().has(r.key)).map(r => ({ key: 'idle|' + r.key, r, c: null }));
+      stay(free).forEach(add); }
     const restN = new Set(list.filter(it => !kk.has(it.key)).map(it => it.term ? 'term|' + it.term.id : it.r.key)).size;
     list.length = 0; keep.forEach(it => list.push(it));
     { const h = $('hint'), t = 'Click a character to start a chat · right-click a chat for more' + (restN ? ` · ${restN} chats resting off the street until they're working` : ''); if (h && h.textContent !== t) h.textContent = t; }
