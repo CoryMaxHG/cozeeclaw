@@ -448,7 +448,16 @@ window.TK_MOVES = (function () {
       band(g, pts, '#3a8aff', f, h * .09); band(g, pts, '#bfe8ff', f * .7, h * .03); const e = pts[pts.length - 1]; glowBall(g, e[0], e[1], h * .07, '#5ac0ff', f); for (let k = 0; k < 6; k++) bit(g, 'drop', e[0] - F * rnd(k) * h * .3, e[1] + (rnd(k * 3) - .5) * h * .3, h * .03, 0, '#bfe8ff', f * .8); },
   };
   /* tokyo.js calls draw with the effect id (o.mv.fx); a pose kind name still draws the old shared effect */
-  function draw(g, kind, col, p, hand, face, h, W, t, base) { if (kind === 'rebound') return rebound(g, col, p, hand, face, h, base || [hand[0], hand[1] + h * .5]); const fx = FX[kind]; if (!fx) return legacy(g, kind, col, p, hand, face, h, W, t, base);
+  /* Jam baeb6cbd: 'poke:<Pokémon>' = the trainer's summon; 'v:paper:<fx>' / 'v:scissors:<fx>' = the character's own effect as that throw's ultimate:
+     paper = a wide double cast under a dome of their colour, scissors = two casts crossing in an X */
+  function drawVariant(g, kind, col, p, hand, face, h, W, t, base) { const [hx, hy] = hand, b = base || [hx, hy + h * .5], parts = kind.split(':');
+    if (parts[0] === 'poke') { if (!POKE[parts[1]]) return; g.save(); g.lineCap = 'round'; try { summon({ g, p, f: fade(p), hx, hy, F: face, h, W, t, col, bx: b[0], feet: b[1], lx: b[2] }, parts[1]); } finally { g.restore(); } return; }
+    const th = parts[1], fx = parts.slice(2).join(':'), f = fade(p);
+    if (th === 'paper') { g.save(); g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter'; const r = h * (.55 + .25 * ease(seg(p, .05, .35))); g.fillStyle = A(col, .16 * f); g.beginPath(); g.ellipse(b[0], b[1], r * 1.3, r, 0, Math.PI, TAU); g.fill(); ring(g, b[0], b[1], r * 1.3, r, col, .55 * f, 2.4); g.restore();
+      draw(g, fx, col, p, [hx, hy - h * .28], face, h, W, t, base); draw(g, fx, col, Math.max(0, p - .08), hand, face, h, W, t, base); return; }
+    [-.2, .2].forEach((a, i) => { g.save(); g.translate(hx, hy); g.rotate(a * face); g.translate(-hx, -hy); draw(g, fx, i ? col : '#ffffff', Math.max(0, p - i * .06), hand, face, h, W, t, base); g.restore(); }); }
+  function draw(g, kind, col, p, hand, face, h, W, t, base) { if (kind === 'rebound') return rebound(g, col, p, hand, face, h, base || [hand[0], hand[1] + h * .5]);
+    if (typeof kind === 'string' && kind.indexOf(':') > 0) return drawVariant(g, kind, col, p, hand, face, h, W, t, base); const fx = FX[kind]; if (!fx) return legacy(g, kind, col, p, hand, face, h, W, t, base);
     const [hx, hy] = hand, b = base || [hx, hy + h * .5]; g.save(); g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter'; g.lineCap = 'round'; try { fx({ g, p, f: fade(p), hx, hy, F: face, h, W, t, col, bx: b[0], feet: b[1], lx: b[2] }); } finally { g.restore(); } }
   /* Sakuragi (Cory, 11 Dec 2026): a missed shot bounces off the rim, he jumps and grabs the rebound, lands, then goes back up and slams it through */
   function hoop(g, rx, ry, h, a) { const s = h * .2; g.save(); g.globalAlpha = a; g.globalCompositeOperation = 'source-over'; g.lineWidth = 2; g.strokeStyle = '#4a2c1a';
@@ -528,7 +537,114 @@ window.TK_MOVES = (function () {
     if (!u) return Object.assign({}, sig, { name: 'Ultimate: ' + sig.name, ult: true });      // a typed-in character nobody wrote one for
     if (typeof u === 'string') return Object.assign({}, sig, { name: u, ult: true });
     return { name: u[0], kind: u[1], col: u[2] || sig.col, fx: u[3], armed: !!(sig.armed && u[1] === 'slash'), ult: true }; }
-  function rps(s, th) { return Object.assign(ult(s), { rps: th }); }
+  /* ONE ULTIMATE PER THROW (Cory, Jam baeb6cbd, 23 Dec 2026: "each person just keeps doing the same move… Rimuru just keeps doing Beelzebub,
+     Beelzebub. I want one move for each one, their ultimate move from the latest anime they appear in. And a Pokémon trainer calling out a Pokémon:
+     the Pokémon comes out and does its strongest move."). rock = ULT above; paper and scissors = ULT3[name] = [paper, scissors]. A string keeps
+     the character's own effect drawn as that throw's variant (v:paper / v:scissors in draw: a wide double cast / a crossing X), an array
+     [name, kind, colour, effect id] uses another of their own effects. Pokémon trainers' throws summon the Pokémon (POKE below). */
+  const ULT3 = {
+    Goku: [['Super Saiyan 4: Ten-Times Kamehameha!', 'burst', '#ff3a3a', 'solarFlare'], ['Kaio-ken x20 Dragon Fist!', 'jab', '#ff3a3a', 'kaiokenRush']], Vegeta: ['Super Saiyan 3: Galick Gun!', 'Hakai: Big Bang Attack!'],
+    Gohan: ['Beast Gohan: Special Beam Cannon!', 'Beast Mode: Ultimate Masenko!'], Piccolo: ['Hellzone Grenade!', 'Light Grenade!'], Krillin: ['Scattering Bullet!', 'Solar Flare Kamehameha!'], Trunks: ['Burning Attack!', 'Heat Dome Attack!'],
+    Naruto: [['Baryon Mode: Multi Shadow Clone!', 'shadow', '#ff8a1a', 'shadowClone'], ['Kurama Mode: Tailed Beast Bomb!', 'kick', '#ff8a1a', 'uzumakiBarrage']], Sasuke: ['Chidori: Kirin!', 'Rinnegan: Amenotejikara!'],
+    Kakashi: ['Purple Lightning!', 'Lightning Blade: Raikiri!'], Itachi: ['Tsukuyomi!', 'Susanoo: Yata Mirror!'], Gaara: ['Sand Tsunami!', 'Ultimate Sand Shield!'], 'Rock Lee': ['Eight Gates: Daytime Tiger!', 'Eight Gates: Evening Elephant!'],
+    Boruto: ['Rasengan: Hiraishin Strike!', 'Karma: Jōgan Blast!'], 'Hinata|Naruto': ['Eight Trigrams: Vacuum Wall Palm!', 'Protection of the Eight Trigrams!'], 'Sakura|Naruto': ['Hundred Healings: Cherry Blossom Impact!', 'Katsuyu Summoning!'],
+    Luffy: [['Gear 5: Gomu Gomu no Dawn Whip!', 'kick', '#ffffff', 'gumWhip'], ['Gear 5: Bajrang Gun!', 'burst', '#ffffff', 'gumBalloon']], Zoro: ['King of Hell: Purgatory Onigiri!', 'Nine Sword Style: Asura!'],
+    Nami: ['Thunderbolt Lance Tempo!', 'Zeus: Thunderbolt Breed!'], Sanji: ['Ifrit Jambe: Gâteau Mouton Shot!', 'Hell Memories!'], Ace: ['Firefly: Hiken!', 'Great Flame Commandment: Entei!'], Usopp: ['Pop Green: Sargasso!', 'Usopp Rubber Band of Doom!'],
+    Chopper: ['Monster Point: Kokutei Cross!', 'Rumble Ball: Horn Point!'], Robin: ['Demonio Fleur: Clutch!', 'Gigantesco Mano: Spank!'], Franky: ['Franky Radical Beam: Shogun!', 'Coup de Vent!'], Brook: ['Soul Solid: Ice Soul!', 'Gavotte Bond en Avant!'],
+    Jinbe: ['Fish-Man Karate: Ocean Current Shoulder Throw!', 'Five Thousand Brick Fist!'], Hancock: ['Perfume Femur!', 'Slave Arrow: Love Love Beam!'],
+    Itadori: [['Black Flash: Divergent Fist!', 'punch', '#5a8aff', 'divergentFist'], ['Manji Kick: Black Flash!', 'kick', '#5a8aff', 'manjiKick']], Megumi: ['Divine General Mahoraga!', 'Domain Expansion: Chimera Shadow Garden!'],
+    Nobara: ['Hairpin!', 'Resonance: Black Flash!'], Gojo: ['Hollow Technique: Purple!', 'Maximum Output: Red!'], Sukuna: ['Cleave!', 'Furnace: Open!'], Todo: ['Boogie Woogie: Vibraslap!', 'Black Flash Clap!'],
+    Tanjiro: [['Hinokami Kagura: Dance!', 'slash', '#ff5a1a', 'waterWheel'], ['Hinokami Kagura: Sunflower Thrust!', 'slash', '#3a8aff', 'constantFlux']], Nezuko: ['Demon Form: Burning Kick!', 'Sun Conquered: Exploding Blood!'],
+    Zenitsu: ['Thunderclap and Flash: Godspeed!', 'Sixfold Thunderclap and Flash!'], Inosuke: ['Ninth Fang: Extending Bendy Slash!', 'Beast Breathing: Spatial Awareness!'], Rengoku: ['Fifth Form: Flame Tiger!', 'First Form: Unknowing Fire!'], Giyu: ['Water Breathing: Constant Flux!', 'Dead Calm: Marked Giyu!'],
+    Deku: ['One For All: Full Cowl 100%!', 'Smokescreen + Blackwhip!'], Bakugo: ['Cluster: Exploding Burst!', 'AP Shot: Auto-Cannon!'], Todoroki: ['Great Glacial Heaven Piercing Lances!', 'Red Riot Flame Fist!'], Uraraka: ['Zero Gravity: Comet Home Run!', 'Release!'],
+    'All Might': ['Detroit Smash!', 'Armored All Might: Cannon!'], Gon: ['Jajanken: Scissors!', 'Jajanken: Paper!'], Killua: ['Godspeed: Speed of Lightning!', 'Narukami!'], Kurapika: ['Holy Chain!', 'Steal Chain!'],
+    Leorio: ['Warp Punch!', 'Leorio Air Punch!'], Hisoka: ['Bungee Gum: Shrink!', 'Joker Card Throw!'], Ichigo: ['Bankai: Tensa Zangetsu!', 'Getsuga Jūjishō!'], Rukia: ['Some no Mai: Hakuren!', 'Juhaku!'], Renji: ['Hikotsu Taihō!', 'Sōō Zabimaru!'],
+    Byakuya: ['Gōkei: Senbonzakura!', 'Shūkei: Hakuteiken!'], Kenpachi: ['Kendo: Two Hands!', 'Bankai: Nozarashi Slash!'], Eren: ['Attack Titan: Hardened Punch!', 'Founding Titan: Scream!'], Mikasa: ['ODM Spinning Cut!', 'Ackerman Awakening!'],
+    Levi: ['Thunder Spear Barrage!', 'Ackerman: Final Strike!'], Armin: ['Colossal Steam Release!', 'Armin Kinetic Shockwave!'], Ippo: ['Gazelle Punch!', 'Dempsey Roll: Upward!'], Takamura: ['Flicker Jab!', 'Bear Killer Hook!'],
+    Miyata: ['Bait Jab Counter!', 'Rapid Jolt!'], Sendo: ['Naniwa Tiger Uppercut!', 'Smash: Final Form!'], Takemichi: ['Hero Headbutt!', 'Toman First Generation Charge!'], Mikey: ['Dark Impulse: Spinning Kick!', 'Kanto Manji: Roundhouse!'],
+    Draken: ['Dragon Elbow!', 'Toman Vice-Commander Uppercut!'], Baji: ['Valhalla Smash!', 'First Division Charge!'], Saitama: [['Serious Series: Serious Table Flip!', 'burst', '#ffe85a', 'normalPunch'], ['Killer Move: Serious Side Hops!', 'jab', '#d0202a', 'normalPunches']],
+    Genos: ['Machine Gun Blow!', 'Spiral Incineration Cannons!'], Denji: ['Chainsaw Man: Rip Cord!', 'Hybrid: Chainsaw Whip!'], Power: ['Blood Barrage!', 'Blood Devil: Giant Hammer!'], Aki: ['Future Devil!', 'Sword of Kitsune!'],
+    Asta: ['Black Divider: Demon Destroyer!', 'Devil Union: Black Hurricane!'], Yuno: ['Spirit of Zephyr: Gale Spirit!', 'Star Magic: Spirit Dive!'], Natsu: ['Fire Dragon King: Demolition Fist!', 'Dragon Slayer Secret Art: Exploding Flame Blade!'],
+    Gray: ['Ice Make: Lance!', 'Ice Devil Zeroth Destruction Bow!'], Erza: ['Heaven Wheel: Pentagram Sword!', 'Purgatory Armor!'], Jinwoo: ["Ruler's Authority!", 'Shadow Exchange: Igris!'], 'Cha Hae-in': ['Sword Aura: Blossom Cut!', "S-Rank Hunter's Final Strike!"],
+    Ash: ['Charizard, Blast Burn!', 'Mega Lucario, Aura Sphere!'], Misty: ['Starmie, Ice Beam!', 'Psyduck, Psychic!'], Brock: ['Croagunk, Poison Jab!', 'Sudowoodo, Hammer Arm!'],
+    Hinata: ['The Greatest Decoy!', 'Broad Jump Spike!'], Kageyama: ['Kageyama Jump Serve!', 'King of the Court: Dump!'], Oikawa: ['Grand King Set!', 'Seijoh Combo!'], Bokuto: ['Cross Shot!', 'Fake Feint!'], Kenma: ['Setter Dump!', 'Game Over Read Block!'],
+    Isagi: ['Direct Shot: Fully Awakened!', 'Positional Ghost Shot!'], Bachira: ['Roulette Dribble!', 'Monster Elastico!'], 'Rin|Blue Lock': ['Destructive Volley!', 'Perfect Pass Annihilation!'], Nagi: ['Trap Volley!', 'Nagi Five-Stage Fake!'], Barou: ['Chop Volley!', 'King Dribble!'],
+    Kuroko: ['Phantom Shot!', 'Ignite Pass Kai!'], Kagami: ['Zone: Meteor Jam: Full!', 'Direct Drive Zone!'], Aomine: ['Formless Shot: Fade!', 'Zone: Full Speed Drive!'], Kise: ['Perfect Copy: Emperor Eye!', 'Perfect Copy: Akashi!'],
+    Sakuragi: [['Slam Dunk: Genius Dunk!', 'punch', '#ff3a3a', null], ['Jump Shot: 20,000 Shots!', 'burst', '#ff3a3a', null]], Rukawa: ['Double Clutch!', 'Rukawa Drive!'], Akagi: ['Gori Block!', 'Hook Shot!'],
+    Usagi: ['Starlight Honeymoon Therapy Kiss!', ['Moon Spiral Heart Attack!', 'disc', '#ff5aa8', 'spiralHeart']], Light: ['Death Note: Heart Attack!', 'Kira Rewrites the World!'], Edward: ['Truth Gate: Iron Fist!', 'Alchemy: Earth Spikes!'],
+    Loid: ['Twilight: Silent Shot!', 'Operation Strix: Disguise!'], Mob: ['100%: Explosion!', '???%: Mob Psycho Overflow!'], Shinra: ['Corna: Rapid!', 'Devil Footprints!'], Senku: ['Revival Fluid!', 'Science Rocket!'], Lelouch: ['Geass: Obey Me!', 'Zero Requiem!'],
+    Spike: ['Jeet Kune Do Kick!', 'Swordfish II Strike!'], Shinji: ['Eva-01: Awakening!', 'AT Field Full Power!'], Yusuke: ['Spirit Shotgun!', 'Demon Gun!'], Kafka: ['Kaiju No. 8: Nail Bomb!', 'Kaiju No. 8: Max Punch!'],
+    Frieren: ['Judradjim!', 'Ordinary Offensive Magic!'], Okarun: ['Turbo Granny: Full Release!', 'Curse: Golden Ball!'], Sakamoto: ['Retired Assassin: Pen Strike!', 'Sakamoto Shop Rush!'], Jotaro: ['ORA ORA ORA!', 'Star Finger!'],
+    Yugi: ['Dark Magician, Black Magic!', 'Slifer the Sky Dragon, Thunder Force!'], Kirito: ['The Eclipse!', 'Vorpal Strike!'], Inuyasha: ['Wind Scar!', 'Adamant Barrage!'], Thorfinn: ['Viking Twin Daggers!', 'True Warrior: Unarmed!'],
+    Guts: ['Dragon Slayer: Full Swing!', 'Iron Cannon Arm!'], Gintoki: ['Bokuto Strike: Lake Toya!', 'Shiroyasha: Twin Blades!'], Kaneki: ['One-Eyed King: Kagune Storm!', 'Rinkaku: Dragon!'], Meliodas: ['Full Counter!', 'Assault Mode!'],
+    Kenshin: ['Kuzu-ryūsen!', 'Sō-ryūsen!'], Takumi: ['Gutter Drift!', 'Eight-Six: Final Turn!'], Baki: ['Demon Back!', 'Whip Strike!'], Ohma: ['Niko Style: Fusion!', 'Advance: Full Release!'],
+    Joe: ['Cross Counter: Spirit!', 'Gear: Final Uppercut!'], Mash: ['Muscle: Lightning Speed!', 'Divine Muscle: Cream Puff!'], Subaru: ['Return by Death!', 'Cor Leonis!'], Kazuma: ['Steal!', 'Snipe!'],
+    Rimuru: ['Megiddo!', 'Storm Dragon: Black Lightning!'], Gabimaru: ['Ninpo: Hollow Body!', 'Tao Fist: Gabimaru the Hollow!'], Nagisa: ['Assassin: Bloodthirst!', 'Final Assignment: Nagisa!'],
+    'Sakura|Wind Breaker': ['Bofurin: Wind Breaker!', 'Furin Top: Overhead Drop!'], 'Rin|Blue Exorcist': ['Kurikara: Flame Sword Unbound!', 'Satan Flames: Inferno!'],
+    Sora: ['Cloud Palm: Thousand Steps!', 'Sky Cloud Rising!'], Yume: ['Moon Tempest: Dream Edge!', 'Lunar Gale!'], Marlo: ['Leviathan Tidal Hook!', 'Anchor Whirlpool!'], Rei: ['Jade Talisman: Seal!', 'Jade Lotus Barrier!'],
+    Ren: ['Last Call: Liver Shot!', 'Final Bell Uppercut!'], Tora: ['White Tiger Claw!', 'Tiger Roar Fist!'],
+  };
+  /* Pokémon (Cory, Jam baeb6cbd): a trainer's throw names a Pokémon → a Poké Ball flies out, it pops out next to them and does its strongest
+     move, then goes back in a red flash. POKE[pokémon] = [body colour, move draw]. The ring picks it up from the move name ("Pikachu, …"). */
+  function pkBody(g, who, x, y, s, F, t, a) { g.save(); g.globalCompositeOperation = 'source-over'; g.globalAlpha = Math.max(0, Math.min(1, a)); g.translate(x, y); g.scale(F * s, s); g.lineWidth = 2.2 / s; g.strokeStyle = '#2a1a14'; g.lineJoin = 'round';
+    const el = (cx, cy, rx, ry, fill, rot) => { g.fillStyle = fill; g.beginPath(); g.ellipse(cx, cy, rx, ry, rot || 0, 0, TAU); g.fill(); g.stroke(); },
+      poly = (pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(u, v) : g.moveTo(u, v)); g.closePath(); g.fill(); g.stroke(); },
+      eye = (cx, cy, r) => { g.fillStyle = '#1a1414'; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + r * .3, cy - r * .35, r * .35, 0, TAU); g.fill(); };
+    const bob = Math.sin(t * 6) * .02;
+    if (who === 'Pikachu') { poly([[-.18, -.5], [-.5, -.35], [-.35, -.2], [-.55, -.05], [-.25, -.15]], '#ffd84a'); el(0, -.22 + bob, .22, .24, '#ffd84a'); el(0, -.55 + bob, .2, .17, '#ffd84a');
+      poly([[-.15, -.66], [-.26, -.98], [-.07, -.7]], '#ffd84a'); poly([[.1, -.68], [.2, -1.0], [.15, -.68]], '#ffd84a'); g.fillStyle = '#1a1414'; g.beginPath(); g.moveTo(-.26, -.98); g.lineTo(-.22, -.86); g.lineTo(-.19, -.9); g.fill(); g.beginPath(); g.moveTo(.2, -1); g.lineTo(.18, -.88); g.lineTo(.15, -.9); g.fill();
+      eye(.08, -.58 + bob, .035); eye(-.1, -.58 + bob, .035); g.fillStyle = '#ff4a3a'; g.beginPath(); g.arc(.15, -.5 + bob, .045, 0, TAU); g.arc(-.15, -.5 + bob, .045, 0, TAU); g.fill(); }
+    else if (who === 'Charizard') { poly([[-.1, -.75], [-.7, -1.05], [-.55, -.7], [-.75, -.6], [-.2, -.5]], '#5ab0a8'); el(0, -.38, .28, .36, '#ff8a3a'); el(.03, -.32, .17, .26, '#ffe0a0'); el(.2, -.85, .17, .13, '#ff8a3a');
+      poly([[.1, -.95], [.05, -1.1], [.16, -.97]], '#ff8a3a'); eye(.25, -.88, .03); poly([[-.25, -.15], [-.55, -.05], [-.6, -.15]], '#ff8a3a'); bit(g, 'flame', -.62, -.2, .08, 0, '#ff6a1a', 1); el(-.12, -.02, .09, .06, '#ff8a3a'); el(.14, -.02, .09, .06, '#ff8a3a'); }
+    else if (who === 'Lucario') { el(0, -.4, .16, .26, '#3a6ad8'); el(0, -.38, .1, .16, '#f0e0a0'); el(.03, -.75, .15, .14, '#3a6ad8'); poly([[-.05, -.82], [-.12, -1.05], [.0, -.86]], '#3a6ad8'); poly([[.08, -.84], [.06, -1.07], [.13, -.85]], '#3a6ad8');
+      el(.1, -.72, .08, .05, '#1a1a2a'); eye(.12, -.75, .025); el(-.1, -.08, .06, .14, '#1a1a2a'); el(.1, -.08, .06, .14, '#1a1a2a'); el(.18, -.45, .05, .05, '#f0f0f0'); }
+    else if (who === 'Gyarados') { const w = k => Math.sin(t * 5 + k) * .06; g.lineWidth = 2.2 / s; g.fillStyle = '#3a7ad8'; for (let k = 5; k >= 0; k--) el(-.5 + k * .1, -.1 - k * .2 + w(k), .17, .14, k % 2 ? '#3a7ad8' : '#f0e0a0');
+      el(.12, -1.25, .26, .18, '#3a7ad8'); poly([[0, -1.4], [-.1, -1.65], [.1, -1.42]], '#f6f6f8'); g.fillStyle = '#fff'; g.beginPath(); g.ellipse(.3, -1.18, .1, .06, 0, 0, TAU); g.fill(); g.stroke(); eye(.18, -1.3, .035); }
+    else if (who === 'Starmie') { g.fillStyle = '#a06ad8'; starPath(g, 0, -.4, .38, .17, 5, t * 3); g.fill(); g.stroke(); g.fillStyle = '#d8b04a'; starPath(g, 0, -.4, .2, .1, 5, -t * 3 + .3); g.fill(); g.stroke(); g.fillStyle = '#ff3a5a'; g.beginPath(); g.arc(0, -.4, .07, 0, TAU); g.fill(); g.stroke(); glowBall(g, 0, -.4, .04, '#ffffff', .8); }
+    else if (who === 'Psyduck') { el(0, -.25, .22, .23, '#ffd84a'); el(0, -.6, .2, .18, '#ffd84a'); el(.17, -.56, .12, .06, '#fff0c0'); g.fillStyle = '#fff'; g.beginPath(); g.arc(.05, -.66, .05, 0, TAU); g.arc(-.08, -.66, .05, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = '#1a1414'; g.beginPath(); g.arc(.05, -.66, .015, 0, TAU); g.arc(-.08, -.66, .015, 0, TAU); g.fill(); el(-.2, -.45, .05, .1, '#ffd84a', -.6); el(.2, -.45, .05, .1, '#ffd84a', .6); g.beginPath(); g.moveTo(0, -.78); g.lineTo(-.03, -.88); g.moveTo(.03, -.78); g.lineTo(.04, -.88); g.stroke(); }
+    else if (who === 'Steelix') { for (let k = 6; k >= 0; k--) el(-.6 + k * .09, -.1 - k * .2 + Math.sin(t * 4 + k) * .04, .18, .16, '#a8b0c0'); el(.05, -1.45, .32, .22, '#a8b0c0'); poly([[-.1, -1.62], [-.2, -1.85], [.05, -1.65]], '#a8b0c0'); poly([[.15, -1.62], [.15, -1.88], [.27, -1.6]], '#a8b0c0');
+      g.beginPath(); g.moveTo(.1, -1.38); g.lineTo(.36, -1.36); g.stroke(); eye(.18, -1.5, .035); }
+    else if (who === 'Croagunk') { el(0, -.3, .2, .27, '#4a6ad8'); el(0, -.22, .12, .14, '#2a2a3a'); el(0, -.66, .2, .15, '#4a6ad8'); el(.06, -.58, .1, .07, '#ff7a4a'); eye(.08, -.7, .03); eye(-.08, -.7, .03); el(.25, -.4, .08, .05, '#ff4a4a'); }
+    else if (who === 'Sudowoodo') { el(0, -.35, .17, .3, '#8a5a2a'); for (let k = 0; k < 3; k++) el(-.03 + k * .03, -.3 + k * .12, .05, .05, '#d8a04a'); el(0, -.75, .13, .14, '#8a5a2a'); el(-.25, -.62, .12, .06, '#2fa24a', -.6); el(.25, -.62, .12, .06, '#2fa24a', .6); el(0, -.95, .07, .05, '#2fa24a'); eye(.05, -.78, .025); eye(-.05, -.78, .025); }
+    g.restore(); }
+  const POKE = {      /* [body height in character heights, strongest move draw (p = 0…1 of the move part, x/y = the Pokémon's middle, F facing)] */
+    Pikachu: [.55, (P, x, y, q) => { const { g, h, F, W, t, f } = P; glowBall(g, x, y - h * .1, h * .1 * (1 + q), '#ffe85a', f); for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU + t * 3; bolt(g, x, y - h * .15, x + Math.cos(a) * h * .5 * q, y - h * .15 + Math.sin(a) * h * .5 * q, '#ffe85a', f, 2.4, 6, 14, k + Math.floor(t * 14)); }
+      const tx = x + F * Math.min(W * .42, 430) * q; bolt(g, x, y - h * .2, tx, y - h * .2, '#ffe85a', f, 4, 9, 22, Math.floor(t * 18)); bolt(g, tx, -h, tx, y + h * .1, '#fff6a0', f * q, 5, 8, 26, Math.floor(t * 18) + 3); }],
+    Charizard: [1.05, (P, x, y, q) => { const { g, h, F, W, t, f, feet } = P; const L = Math.min(W * .45, 460) * q; for (let k = 0; k < 34; k++) { const u = (t * 1.6 + k / 34) % 1, d = u * L; bit(g, 'flame', x + F * (h * .25 + d), y - h * .45 + Math.sin(k * 1.9) * d * .2, h * (.04 + u * .09), -F * Math.PI / 2, k % 3 ? '#ff6a1a' : '#ffd23e', f * (1 - u * .4)); }
+      if (q > .6) for (let k = 0; k < 6; k++) bit(g, 'flame', x + F * (h * .4 + L * (.3 + k * .12)), feet - h * .05, h * .12 * seg(q, .6, 1), 0, '#ff4a1a', f); }],
+    Lucario: [.75, (P, x, y, q) => { const { g, h, F, W, t, f } = P; const ox = x + F * h * .25, oy = y - h * .4, d = Math.min(W * .42, 430) * seg(q, .35, 1); glowBall(g, ox + F * d, oy, h * (.07 + .07 * seg(q, 0, .35)), '#5a9aff', f);
+      for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + t * 5; ring(g, ox + F * d, oy, h * .18, h * .18 * Math.abs(Math.cos(a)), '#8ac0ff', f * .5, 1.6); } ring(g, x, oy, h * .4 * q, h * .4 * q, '#5a9aff', f * (1 - q), 2); }],
+    Gyarados: [1.4, (P, x, y, q) => { const { g, h, F, W, t, f } = P; const ox = x + F * h * .3, oy = y - h * 1.0, L = Math.min(W * .45, 470) * q, pts = []; for (let d = 0; d <= L; d += 6) pts.push([ox + F * d, oy + d * .35 + Math.sin(d / 20 - t * 16) * h * .03]); band(g, pts, '#5ad0ff', f, h * .14);
+      for (let k = 0; k < 10; k++) bit(g, 'drop', ox + F * L + (rnd(k) - .5) * h * .5, oy + L * .35 - rnd(k + 2) * h * .4, 5, 0, '#bfe8ff', f); }],
+    Starmie: [.7, (P, x, y, q) => { const { g, h, F, W, t, f } = P; const ox = x, oy = y - h * .3, L = Math.min(W * .42, 430) * q; g.strokeStyle = A('#bfefff', f); g.lineWidth = h * .05; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + F * L, oy); g.stroke(); band(g, [[ox, oy], [ox + F * L, oy]], '#7ad8ff', f, h * .025);
+      for (let k = 0; k < 7; k++) bit(g, 'shard', ox + F * L + (rnd(k) - .5) * h * .4, oy + (rnd(k + 4) - .5) * h * .5, h * .04, rnd(k) * 3, '#dff6ff', f * q); }],
+    Psyduck: [.6, (P, x, y, q) => { const { g, h, F, t, f } = P; for (let k = 0; k < 4; k++) { const r = h * (.25 + k * .2) * q + Math.sin(t * 8 + k) * 3; ring(g, x, y - h * .35, r, r * .8, k % 2 ? '#d86aff' : '#7ad0ff', f * (1 - k * .18), 3); }
+      for (let k = 0; k < 5; k++) bit(g, 'rock', x + F * h * (.6 + k * .18), y - h * (.3 + Math.sin(t * 4 + k) * .2) - q * h * .4, h * .06, t * 3 + k, '#a89070', f * q); }],
+    Steelix: [1.75, (P, x, y, q) => { const { g, h, F, W, t, f, feet } = P; const ox = x + F * h * .3, sw = seg(q, .2, .6), tx = ox + F * Math.min(W * .3, 320) * sw; g.strokeStyle = A('#d8e0ee', f); g.lineWidth = h * .14; g.beginPath(); g.moveTo(ox - F * h * .3, feet - h * .2); g.quadraticCurveTo(lerp(ox, tx, .5), feet - h * 1.6 * (1 - sw), tx, feet - h * .1); g.stroke();
+      band(g, [[ox - F * h * .3, feet - h * .2], [tx, feet - h * .1]], '#ffffff', f * sw * .4, 2); if (q > .6) { const u = seg(q, .6, 1); ring(g, tx, feet, h * .7 * u, h * .12 * u, '#ffe85a', f * (1 - u), 4); for (let k = 0; k < 6; k++) bit(g, 'rock', tx + (k - 2.5) * h * .15 * (1 + u), feet - u * h * (.2 + rnd(k) * .3), h * .06, k, '#a89070', f * (1 - u)); } }],
+    Croagunk: [.65, (P, x, y, q) => { const { g, h, F, t, f } = P; const reach = seg(q, .2, .5), tx = x + F * h * (.2 + reach * .6), ty = y - h * .35; glowBall(g, tx, ty, h * .07, '#b05aff', f); g.strokeStyle = A('#b05aff', f); g.lineWidth = h * .05; g.beginPath(); g.moveTo(x, ty); g.lineTo(tx, ty); g.stroke();
+      if (q > .5) for (let k = 0; k < 8; k++) bit(g, 'bubble', tx + F * h * .2 * rnd(k) + (rnd(k + 9) - .5) * h * .3, ty - seg(q, .5, 1) * h * .5 * rnd(k + 3), 4 + rnd(k) * 4, 0, '#c07aff', f); }],
+    Sudowoodo: [.85, (P, x, y, q) => { const { g, h, F, t, f, feet } = P; const up = seg(q, 0, .4), dn = seg(q, .4, .55), ax = x + F * h * .35, ay = dn ? lerp(feet - h * 1.1, feet - h * .05, dn) : feet - h * (.5 + up * .6); bit(g, 'fist', ax, ay, h * .1, 0, '#8a5a2a', f);
+      if (dn >= 1) { const u = seg(q, .55, 1); ring(g, ax, feet, h * .6 * u, h * .1 * u, '#d8a04a', f * (1 - u), 4); for (let k = 0; k < 7; k++) bit(g, 'rock', ax + (k - 3) * h * .12 * (1 + u), feet - u * h * .4 * rnd(k), h * .05, k, '#a89070', f * (1 - u)); } }],
+  };
+  const pokeOf = name => { const m = /^(?:Mega |Gigantamax )?([A-Z][a-z]+),/.exec(name || ''); return m && POKE[m[1]] ? m[1] : null; };
+  /* the summon: ball out (0–.2), opens (.2–.3), Pokémon pops out (.28–.4), its move (.4–.9), back into the ball in red light (.9–1) */
+  function summon(P, who) { const { g, p, hx, hy, F, h, t, feet } = P, [size, move] = POKE[who], px = hx + F * h * .95, q = ease(seg(p, 0, .2)), bx = lerp(hx, px, q), by = lerp(hy, feet - h * .15, q) - Math.sin(q * Math.PI) * h * .45;
+    if (p < .3) { solid(g); const r = h * .05, open = seg(p, .2, .28) * h * .04; g.save(); g.translate(bx, by); g.rotate(q * 8 * F); g.fillStyle = '#e0303e'; g.strokeStyle = '#2a2a3a'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, -open, r, Math.PI, TAU); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#fbfbfd'; g.beginPath(); g.arc(0, open, r, 0, Math.PI); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+    if (p > .2 && p < .42) { g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter'; glowBall(g, px, feet - h * size * .4, h * size * .35 * seg(p, .2, .3) * (1 - seg(p, .34, .42)), '#ffffff', 1); }
+    const pop = ease(seg(p, .28, .4)), back = seg(p, .9, 1), s = h * size * (back ? 1 - back : (.4 + .6 * pop));
+    if (p >= .28 && s > 1) { pkBody(g, who, px, feet, s, F, t, 1); if (back) { g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter'; glowBall(g, px, feet - h * size * .4, h * size * .3 * (1 - back), '#ff3a3a', 1 - back); } }
+    if (p >= .4 && p < .92) { g.globalCompositeOperation = window.TK_LIGHTBG ? 'source-over' : 'lighter'; move(Object.assign({}, P, { f: 1 - seg(p, .86, .92) }), px, feet - h * size * .3, seg(p, .4, .86)); } }
+  /* every throw's move: rock = the ULT, paper/scissors = ULT3. Unknown (typed-in) characters get their signature as three named variants. */
+  function rps(s, th) { const u = ult(s), pk = pokeOf(u.name); if (th === 'rock' || !th) return Object.assign(u, { rps: th || 'rock', poke: pk }, pk ? { kind: 'disc', fx: 'poke:' + pk, armed: false } : {});
+    const sig = of(s), pair = ULT3[s.name + '|' + s.anime] || ULT3[s.name], e = pair ? pair[th === 'paper' ? 0 : 1] : null, base = u.fx || sig.fx;
+    const name = e ? (typeof e === 'string' ? e : e[0]) : (th === 'paper' ? 'Full Power: ' : 'Final Form: ') + sig.name.replace(/^Ultimate: /, '');
+    const poke = pokeOf(name); if (poke) return { name, kind: 'disc', col: '#ffffff', fx: 'poke:' + poke, armed: false, ult: true, rps: th, poke };
+    if (Array.isArray(e) && e[3]) return { name, kind: e[1], col: e[2] || sig.col, fx: e[3], armed: !!(sig.armed && e[1] === 'slash'), ult: true, rps: th, poke };
+    const kind = Array.isArray(e) ? e[1] : th === 'paper' ? (u.kind === 'burst' ? 'beam' : 'burst') : (u.kind === 'slash' ? 'kick' : 'slash'),
+      col = (Array.isArray(e) && e[2]) || u.col || sig.col;
+    return { name, kind, col, fx: 'v:' + th + ':' + (base === 'rebound' || !base ? kind : base), armed: !!(sig.armed && kind === 'slash'), ult: true, rps: th, poke }; }
   function rpsOld(s, th) { const sig = of(s); if (th === 'rock') return Object.assign({}, sig, { rps: 'rock' });
     const b = (RPS3[s.name + '|' + s.anime] || RPS3[s.name] || {})[th], m = b || PLAIN[th];
     return { name: m[0], kind: m[1], col: m[2] || sig.col, fx: m[3], armed: !!(sig.armed && m[1] === 'slash'), rps: th, plain: !b }; }
@@ -537,9 +653,10 @@ window.TK_MOVES = (function () {
     A2.STARTERS.forEach(s => add(s)); A2.PRESETS.forEach(s => add(s)); A2.KNOWN.forEach(k => add(k.spec)); const C = window.ANIME_CAST || {}; for (const a in C) C[a].forEach(s => add(s, a));
     const used = {}, missing = [], dupes = [], generic = []; for (const [id, s] of all) { const m = of(s); if (!FX[m.fx] && m.fx !== 'rebound') missing.push(id + ' → ' + m.fx); if (/^gen/.test(m.fx)) generic.push(id); (used[m.fx] = used[m.fx] || []).push(id); }
     for (const n in RPS3) ['paper', 'scissors'].forEach(th => { const fx = RPS3[n][th][3]; if (!FX[fx]) missing.push(n + ' ' + th + ' → ' + fx); (used[fx] = used[fx] || []).push(n + ' ' + th); });      // the ring's moves count too
-    for (const k in ULT) { const u = ULT[k]; if (Array.isArray(u) && !FX[u[3]]) missing.push('ultimate ' + k + ' → ' + u[3]); }      // ultimates reuse the character's own effects
+    for (const k in ULT) { const u = ULT[k]; if (Array.isArray(u) && !FX[u[3]]) missing.push('ultimate ' + k + ' → ' + u[3]); }
+    for (const k in ULT3) ULT3[k].forEach((e, i) => { if (Array.isArray(e) && e[3] && !FX[e[3]]) missing.push((i ? 'scissors ' : 'paper ') + k + ' → ' + e[3]); const pk = pokeOf(typeof e === 'string' ? e : e[0]); if (/^[A-Z][a-z]+, /.test(typeof e === 'string' ? e : e[0]) && /Ash|Misty|Brock/.test(k) && !pk) missing.push('pokémon ' + k + ' ' + e); });      // ultimates reuse the character's own effects
     for (const k in used) if (used[k].length > 1) dupes.push(k + ': ' + used[k].join(', '));
     return { characters: all.size, effects: Object.keys(used).length, dupes, missing, generic, unused: Object.keys(FX).filter(k => !used[k] && !/^gen/.test(k)) }; }
-  return { of, rps, ult, ULT, RPS3, draw, check, FX, catchOf, EVERY: 5, DUR: 1.4, durOf: k => k === 'rebound' ? 2.6 : k === 'teleport' ? 2.6 : k === 'gatling' ? 2.2 : 1.4,
+  return { of, rps, ult, ULT, ULT3, POKE, pokeOf, RPS3, draw, check, FX, catchOf, EVERY: 5, DUR: 1.4, durOf: k => k === 'rebound' ? 2.6 : k === 'teleport' ? 2.6 : k === 'gatling' ? 2.2 : 1.4,
     TP: { out: .16, gone: .26, back: .34, dx: .85, dy: .35 } };      // teleport timeline (fractions of the move) and where he lands (character heights ahead and up)
 })();
