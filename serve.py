@@ -1397,6 +1397,8 @@ def api(h, method, path, body):
         mentions.mark_done(str(body.get('ts', ''))); return 200, {'ok': True}
     if method == 'POST' and u.path == '/api/mentions/check': # look again now
         mentions.check_soon(0); return 200, {'ok': True}
+    if method == 'POST' and u.path == '/api/mentions/agent': # an agent chat took this tag (chat id) or let it go (no chat)
+        mentions.set_agent(str(body.get('ts', '')), body.get('chat')); return 200, {'ok': True}
     if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
         return 200, {'windows': terminals.listing()}
     if u.path == '/api/meetnotes':                           # 📝 Meeting notes pane (Cory's Jam 3e52e77e, 15 Dec 2026): GET one date's sections, POST saves one section

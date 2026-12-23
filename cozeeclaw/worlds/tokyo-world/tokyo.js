@@ -1189,6 +1189,11 @@
       .tk-smp button:hover { background:#ffffff30; } .tk-smp button.go { background:#ff2d45; border-color:#ff2d45; } .tk-smp button.go:hover { background:#ff5266; }
       .tk-smp .x { margin:0; padding:5px 9px; }
       .tk-smp .none { padding:18px 4px; text-align:center; opacity:.8; }
+      .tk-sm.warm { border-color:#ffd23f; background:#8a6a00dd; box-shadow:0 0 16px 1px #ffc21a, 0 0 34px 4px #ffc21a66, inset 0 0 10px #fff1b388; }
+      .tk-sm.warm:hover { background:#b88d00; }
+      .tk-smp .it.ag { background:#ffc21a1c; border-color:#ffd23f99; box-shadow:0 0 14px -6px #ffc21a; }
+      .tk-smp .agt { display:block; color:#ffd23f; font-weight:800; font-size:12px; margin:-2px 0 8px; }
+      .tk-smp button.ag { background:#ffc21a; border-color:#ffc21a; color:#1a1030; } .tk-smp button.ag:hover { background:#ffd84d; }
     </style>`);
     const sm = document.createElement('button'); sm.type = 'button'; sm.className = 'tk-sm'; sm.hidden = true;
     const smp = document.createElement('div'); smp.className = 'tk-smp'; smp.hidden = true; smp.setAttribute('role', 'dialog'); smp.setAttribute('aria-label', 'Slack tags waiting on your reply');
@@ -1196,15 +1201,24 @@
     const SM = { data: null }, smEsc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const smAgo = s => { const m = Math.round((Date.now() / 1000 - (+s || 0)) / 60); return !s ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
     const smItems = () => (SM.data && SM.data.items) || [];
-    const smPaint = () => { const n = smItems().length; sm.classList.toggle('hot', n > 0);
-      sm.textContent = n ? `💬 ${n} Slack tag${n === 1 ? '' : 's'} to answer` : '💬 Slack tags ✓';
-      sm.title = n ? 'You were tagged in Slack and have not replied. Click to review and reply.' : 'No Slack tags waiting on your reply' + (SM.data && SM.data.checked ? ' (checked ' + smAgo(SM.data.checked) + ')' : '');
-      if (!smp.hidden) smRender(); };
+    /* 🤖 Give it to an agent (Cory's Jam 679e2309, 23 Dec 2026): "another button … so I can tell it: verify this is fixed in prod and then reply to
+       the thread with the information gathered. Then change this from red to yellow, showing me there is an agent working on this already."
+       A tag is taken while its chat is still here and has been sent something (a chat closed empty goes away, and so does the claim).
+       Yellow card = an agent has it; the pill is yellow when every tag has an agent, red while any tag still has nobody. */
+    const smChat = ts => { const id = SM.data && SM.data.agents && SM.data.agents[ts], c = id && D.chats.find(x => x.id === id);
+      return c && c.state !== 'gone' && ((c.msgs && c.msgs.length) || c.queued || c.state === 'working') ? c : null; };
+    const smTaken = c => !c ? '' : c.state === 'working' ? 'working on it' : c.state === 'waiting' ? 'needs you' : 'done, check its reply';
+    const smSig = () => smItems().map(i => { const c = smChat(i.ts); return i.ts + (c ? c.id + c.state : ''); }).join();
+    const smPaint = () => { const l = smItems(), n = l.length, free = l.filter(i => !smChat(i.ts)).length, ag = n - free;
+      sm.classList.toggle('hot', free > 0); sm.classList.toggle('warm', n > 0 && free === 0);
+      sm.textContent = !n ? '💬 Slack tags ✓' : free ? `💬 ${free} Slack tag${free === 1 ? '' : 's'} to answer` + (ag ? ` · 🤖 ${ag} with an agent` : '') : `🤖 Agent${n === 1 ? ' is' : 's are'} on ${n === 1 ? 'your Slack tag' : 'your ' + n + ' Slack tags'}`;
+      sm.title = !n ? 'No Slack tags waiting on your reply' + (SM.data && SM.data.checked ? ' (checked ' + smAgo(SM.data.checked) + ')' : '') : free ? 'You were tagged in Slack and have not replied. Click to review and reply.' : 'An agent chat is working on every tag. Click to see them.';
+      SM.sig = smSig(); if (!smp.hidden) smRender(); };
     function smRender() { const d = SM.data || {}, l = smItems();
       smp.innerHTML = `<h4><span>💬 Slack tags waiting on you</span><button type="button" class="x" data-smcheck title="Look in Slack again now">${d.checking ? '⏳' : '↻'}</button><button type="button" class="x" data-smclose title="Close">✕</button></h4>
         <div class="sub">${d.checking ? 'Looking in Slack now…' : d.checked ? 'Checked ' + smAgo(d.checked) : 'Not checked yet'}${d.ok === false ? ' · last look failed, showing the one before' : ''} · people only, last 7 days</div>` +
-        (l.length ? l.map(i => `<div class="it" data-ts="${smEsc(i.ts)}"><span class="ago">${smAgo(i.ts)}</span><span class="who">${smEsc(i.from)}</span> <span class="ch">in ${smEsc(i.channel)}</span>
-          <div class="tx">${smEsc(i.text)}</div><button type="button" class="go" data-smopen>Open in Slack</button><button type="button" data-smdraft>✍️ Draft reply</button><button type="button" data-smdone title="Hide it: you handled it another way">✓ Done</button></div>`).join('')
+        (l.length ? l.map(i => { const c = smChat(i.ts); return `<div class="it${c ? ' ag' : ''}" data-ts="${smEsc(i.ts)}"><span class="ago">${smAgo(i.ts)}</span><span class="who">${smEsc(i.from)}</span> <span class="ch">in ${smEsc(i.channel)}</span>
+          <div class="tx">${smEsc(i.text)}</div>${c ? `<span class="agt">🤖 ${smEsc(c.short || 'An agent')} is on it · ${smTaken(c)}</span>` : ''}<button type="button" class="go" data-smopen>Open in Slack</button>${c ? '<button type="button" class="ag" data-smshow title="Open the agent chat working on this tag">👀 Show agent</button>' : '<button type="button" data-smagent title="New agent chat with this thread: tell it what to do (for example, verify it is fixed in prod, then reply in the thread)">🤖 Give to agent</button><button type="button" data-smdraft>✍️ Draft reply</button>'}<button type="button" data-smdone title="Hide it: you handled it another way">✓ Done</button></div>`; }).join('')
           : `<div class="none">Nothing waiting. Every tag has your reply. 🎉</div>`); }
     async function smPoll() { try { const r = await fetch('/api/mentions'); if (r.ok) SM.data = await r.json(); } catch (e) {} smPaint(); }
     const smPost = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).catch(() => {});
@@ -1214,16 +1228,20 @@
       if (b.dataset.smcheck !== undefined) { if (SM.data) SM.data.checking = true; smRender(); smPost('/api/mentions/check'); [3, 30, 60, 90].forEach(t => setTimeout(smPoll, t * 1000)); return; }
       if (b.dataset.smopen !== undefined && ts) { smPost('/api/mentions/open', { ts }); return; }
       if (b.dataset.smdone !== undefined && ts) { SM.data.items = smItems().filter(i => i.ts !== ts); smPost('/api/mentions/done', { ts }); smPaint(); return; }
-      if (b.dataset.smdraft !== undefined && item) { smp.hidden = true; const c = plainChat({ title: 'Slack reply: ' + item.from, short: 'Reply' });
+      if (b.dataset.smshow !== undefined && ts) { const c = smChat(ts); smp.hidden = true; if (c) UI.open({ kind: 'chat', id: c.id }); return; }
+      const agent = b.dataset.smagent !== undefined;
+      if ((agent || b.dataset.smdraft !== undefined) && item) { smp.hidden = true; const c = plainChat(agent ? { title: 'Slack tag: ' + item.from } : { title: 'Slack reply: ' + item.from, short: 'Reply' });
+        if (c) { SM.data.agents = Object.assign({}, SM.data.agents, { [ts]: c.id }); smPost('/api/mentions/agent', { ts, chat: c.id }); }
         setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !c) return;
-          i.value = `${item.from} tagged me in Slack (${item.channel}) and I have not replied: ${item.link}\nRead the whole thread, then draft my reply in that thread with slack_send_message_draft. Draft only, never send. Show me the draft here. My notes for the reply: `;
+          i.value = agent ? `${item.from} tagged me in Slack (${item.channel}) and I have not replied: ${item.link}\nWhat they said: "${item.text}"\nRead the whole thread first, then do what I ask below. When you are done, draft my reply in that thread with slack_send_message_draft, with what you found (lead with the result and the proof). Draft only, never send. Show me the draft here.\nWhat I want done: `
+            : `${item.from} tagged me in Slack (${item.channel}) and I have not replied: ${item.link}\nRead the whole thread, then draft my reply in that thread with slack_send_message_draft. Draft only, never send. Show me the draft here. My notes for the reply: `;
           i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); } });
     addEventListener('keydown', e => { if (!smp.hidden && e.key === 'Escape') { smp.hidden = true; } });
     document.addEventListener('click', e => { if (!smp.hidden && !smp.contains(e.target) && e.target !== sm) smp.hidden = true; });
     const place3 = () => { const r = hgc.getBoundingClientRect(); sm.hidden = hgc.hidden || !(SM.data && SM.data.configured); if (sm.hidden) smp.hidden = true;
       if (r.height) { sm.style.top = (r.bottom + 8) + 'px'; sm.style.right = (innerWidth - r.right) + 'px'; }
       const q = sm.getBoundingClientRect(); if (q.height) { smp.style.top = (q.bottom + 8) + 'px'; smp.style.right = (innerWidth - q.right) + 'px'; } };
-    smPoll(); setInterval(smPoll, 30000);
+    smPoll(); setInterval(smPoll, 30000); setInterval(() => { if (SM.data && smSig() !== SM.sig) smPaint(); }, 1500);      // yellow as soon as the agent chat is sent, red again if it is closed empty
     paint(); place(); place2(); place3(); addEventListener('resize', () => { place(); place2(); place3(); }); setInterval(() => { place(); place2(); place3(); }, 1000);
   })();
   requestAnimationFrame(frame);

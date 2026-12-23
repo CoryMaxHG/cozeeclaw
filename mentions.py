@@ -25,11 +25,12 @@ _cfg = {}
 _lock = threading.Lock()
 _state = {'items': [], 'ok': None, 'checked': 0}
 _done = set()               # ts the user marked handled by hand (e.g. answered with a reaction)
-_file = _done_file = _run_dir = None
+_agents = {}                # ts -> chat id of the agent chat working on it (Cory's Jam 679e2309: the card turns yellow)
+_file = _done_file = _agents_file = _run_dir = None
 
 
 def _save():
-    for path, obj in ((_file, _state), (_done_file, sorted(_done))):
+    for path, obj in ((_file, _state), (_done_file, sorted(_done)), (_agents_file, _agents)):
         try:
             with open(path, 'w') as f:
                 json.dump(obj, f)
@@ -61,6 +62,8 @@ def check():
                 items.append({k: str(it.get(k) or '')[:300] for k in ('ts', 'channel_id', 'channel', 'from', 'text', 'link')})
         _state.update(ok=True, items=items, error=None, checked=time.time())
         _done.intersection_update(i['ts'] for i in items)      # forget hand-marked ones once Slack no longer lists them
+        for ts in [t for t in _agents if t not in {i['ts'] for i in items}]:
+            del _agents[ts]                                   # replied in Slack: the agent's claim goes with it
     except Exception as e:
         _state.update(ok=False, error=str(e)[-300:], checked=time.time())
     finally:
@@ -86,6 +89,7 @@ def status():
     s = dict(_state)
     s['items'] = [i for i in _state.get('items') or [] if i['ts'] not in _done]
     s['configured'] = bool(_cfg.get('slack_user_id'))
+    s['agents'] = {i['ts']: _agents[i['ts']] for i in s['items'] if i['ts'] in _agents}
     return s
 
 
@@ -103,10 +107,21 @@ def mark_done(ts):
     _save()
 
 
+def set_agent(ts, chat):
+    """An agent chat took this tag (chat id), or let it go (empty chat id)."""
+    ts, chat = str(ts), str(chat or '')[:80]
+    if chat:
+        _agents[ts] = chat
+    else:
+        _agents.pop(ts, None)
+    _save()
+
+
 def start(data_dir):
-    global _file, _done_file, _run_dir
+    global _file, _done_file, _agents_file, _run_dir
     _file = os.path.join(data_dir, 'mentions.json')
     _done_file = os.path.join(data_dir, 'mentions-done.json')
+    _agents_file = os.path.join(data_dir, 'mentions-agents.json')
     _run_dir = os.path.join(data_dir, 'mentions-run')
     os.makedirs(_run_dir, exist_ok=True)
     try:
@@ -114,7 +129,7 @@ def start(data_dir):
             _cfg.update(json.load(f))
     except Exception:
         pass                                                  # no Slack user id: the button stays hidden
-    for path, put in ((_file, lambda d: _state.update(d, checking=False)), (_done_file, _done.update)):
+    for path, put in ((_file, lambda d: _state.update(d, checking=False)), (_done_file, _done.update), (_agents_file, _agents.update)):
         try:
             with open(path) as f:
                 put(json.load(f))
