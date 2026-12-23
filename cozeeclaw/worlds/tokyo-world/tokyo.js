@@ -1271,7 +1271,7 @@
       if (b.dataset.smclose !== undefined) { smp.hidden = true; return; }
       if (b.dataset.smcheck !== undefined) { if (SM.data) SM.data.checking = true; smRender(); smPost('/api/mentions/check'); [3, 30, 60, 90].forEach(t => setTimeout(smPoll, t * 1000)); return; }
       if (b.dataset.smopen !== undefined && ts) { smPost('/api/mentions/open', { ts }); return; }
-      if (b.dataset.smdone !== undefined && ts) { SM.data.items = smItems().filter(i => i.ts !== ts); smPost('/api/mentions/done', { ts }); smPaint(); return; }
+      if (b.dataset.smdone !== undefined && ts) { SM.data.items = smItems().filter(i => i.ts !== ts); smPost('/api/mentions/done', { ts }).then(smPoll); smPaint(); return; }
       if (b.dataset.smshow !== undefined && ts) { const c = smChat(ts); smp.hidden = true; if (c) UI.open({ kind: 'chat', id: c.id }); return; }
       const agent = b.dataset.smagent !== undefined;
       if ((agent || b.dataset.smdraft !== undefined) && item) { smp.hidden = true; const c = plainChat(agent ? { title: 'Slack tag: ' + item.from } : { title: 'Slack reply: ' + item.from, short: 'Reply' });

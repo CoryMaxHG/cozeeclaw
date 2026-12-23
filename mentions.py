@@ -16,21 +16,26 @@ TOOLS = ['mcp__claude_ai_Slack__slack_search_public_and_private', 'mcp__claude_a
 PROMPT = """Find Slack messages from the last {days} days that tag me (my Slack user id is {me}) that I have not replied to yet.
 1. Call slack_search_public_and_private with query "<@{me}> after:{after}", sort "timestamp", sort_dir "desc", limit 20, response_format "detailed". Also call it with query "<@{me}> on:{today}" the same way (today's messages can be missing from the first search).
    Drop messages written by {me}. Drop messages posted by bots, apps or integrations (alerts, test reports, triage bots, Datadog, GitHub, Linear, workflows): keep only messages a person typed.
-2. For each remaining message, read its thread with slack_read_thread (channel_id = its channel; message_ts = its thread ts if it is a thread reply, else its own ts; response_format "detailed"). It is REPLIED if any message in that thread from user {me} is newer than the tagging message. Otherwise it is NOT replied.
-3. Reply with ONLY one line of JSON and nothing else, newest first, at most 15 items, only the NOT replied ones:
-{{"items": [{{"ts": "<message ts>", "channel_id": "<id>", "channel": "<#name, or DM>", "from": "<sender display name>", "text": "<first 160 chars of the message, mentions written as @name>", "link": "<permalink>"}}]}}
+2. For each remaining message, read its thread with slack_read_thread (channel_id = its channel; message_ts = its thread ts if it is a thread reply, else its own ts; response_format "detailed"). It is ANSWERED (leave it out) if ANY of these is true, otherwise it is NOT answered:
+   a. a message in that thread from user {me} is newer than the tagging message;
+   b. a newer message in that thread, from anyone including bots or apps, says I already did what was asked (e.g. "<my name> approved the release", "<my name> blocked the release", "<my name> signed off"; my name is the name Slack shows for {me});
+   c. the person who tagged me later posted in that thread that it is settled (e.g. "thanks team, will proceed", "never mind", "all good");
+   d. the tag asks me nothing: a cc, an FYI, an announcement or praise with no question or request for me.
+3. Reply with ONLY one line of JSON and nothing else, newest first, at most 15 items, only the NOT answered ones:
+{{"items": [{{"ts": "<message ts>", "channel_id": "<id>", "channel": "<#name, or DM>", "from": "<sender display name>", "text": "<first 160 chars of the message, mentions written as @name>", "link": "<permalink exactly as Slack gave it>"}}]}}
 If there are none reply {{"items": []}}."""
 
 _cfg = {}
 _lock = threading.Lock()
 _state = {'items': [], 'ok': None, 'checked': 0}
-_done = set()               # ts the user marked handled by hand (e.g. answered with a reaction)
+_done = {}                  # thread key -> time the user pressed ✓ Done on it (Cory's Jam 879b159d: Done sticks per
+                            # thread; only a NEWER tag in that same thread shows again)
 _agents = {}                # ts -> chat id of the agent chat working on it (Cory's Jam 679e2309: the card turns yellow)
 _file = _done_file = _agents_file = _run_dir = None
 
 
 def _save():
-    for path, obj in ((_file, _state), (_done_file, sorted(_done)), (_agents_file, _agents)):
+    for path, obj in ((_file, _state), (_done_file, _done), (_agents_file, _agents)):
         try:
             with open(path, 'w') as f:
                 json.dump(obj, f)
@@ -56,12 +61,16 @@ def check():
         if not m:
             _state.update(ok=False, error=(p.stdout or p.stderr or '')[-300:], checked=time.time())
             return
-        items = []
+        items, seen = [], set()
         for it in json.loads(m.group(0)).get('items') or []:
-            if isinstance(it, dict) and it.get('ts') and str(it.get('link', '')).startswith('https://'):
-                items.append({k: str(it.get(k) or '')[:300] for k in ('ts', 'channel_id', 'channel', 'from', 'text', 'link')})
+            it = _clean(it) if isinstance(it, dict) else None
+            if it and it['ts'] not in seen:
+                seen.add(it['ts'])
+                items.append(it)
         _state.update(ok=True, items=items, error=None, checked=time.time())
-        _done.intersection_update(i['ts'] for i in items)      # forget hand-marked ones once Slack no longer lists them
+        old = time.time() - (DAYS + 2) * 86400                 # Done is kept per thread until its tags are too old to list,
+        for k in [k for k, at in _done.items() if at < old]:   # never dropped because one look missed the tag (Haiku is
+            del _done[k]                                       # not steady, so a missed look used to bring it back)
         for ts in [t for t in _agents if t not in {i['ts'] for i in items}]:
             del _agents[ts]                                   # replied in Slack: the agent's claim goes with it
     except Exception as e:
@@ -85,9 +94,39 @@ def check_soon(*delays):
         threading.Timer(d, check).start()
 
 
+def _clean(it):
+    """Take the message ts and channel from the permalink, never from Haiku's own fields: Haiku miscopies digits (Cory's Jam
+    5b5a71de: a Friday tag came back as ts 1798620270, six days in the FUTURE, so it read "just now" and was newer
+    than Cory's ✓ Done, so it came back). A tag with no real permalink, or one from the future, is dropped."""
+    link = str(it.get('link') or '')
+    m = re.match(r'https://[a-z0-9-]+\.slack\.com/archives/([A-Z0-9]+)/p(\d{10})(\d{6})', link)
+    if not m:
+        return None
+    ts = '%s.%s' % (m.group(2), m.group(3))
+    if float(ts) > time.time() + 120 or float(ts) < time.time() - (DAYS + 1) * 86400:
+        return None
+    out = {k: str(it.get(k) or '')[:300] for k in ('channel', 'from', 'text', 'link')}
+    out.update(ts=ts, channel_id=m.group(1))
+    return out
+
+
+def _thread(it):
+    """channel:thread ts of a tag (its own ts when it is not a thread reply)."""
+    m = re.search(r'thread_ts=([0-9.]+)', it.get('link') or '')
+    return '%s:%s' % (it.get('channel_id') or '', m.group(1) if m else it['ts'])
+
+
+def _hidden(it):
+    at = _done.get(_thread(it), _done.get(':' + it['ts']))
+    try:
+        return at is not None and float(it['ts']) <= at
+    except ValueError:
+        return True
+
+
 def status():
     s = dict(_state)
-    s['items'] = [i for i in _state.get('items') or [] if i['ts'] not in _done]
+    s['items'] = [i for i in _state.get('items') or [] if not _hidden(i)]
     s['configured'] = bool(_cfg.get('slack_user_id'))
     s['agents'] = {i['ts']: _agents[i['ts']] for i in s['items'] if i['ts'] in _agents}
     return s
@@ -103,7 +142,10 @@ def open_link(ts):
 
 
 def mark_done(ts):
-    _done.add(str(ts))
+    """Hide this tag and every other tag in its thread up to now; a tag posted later in the thread shows again."""
+    it = next((i for i in _state.get('items') or [] if i['ts'] == str(ts)), None)
+    at = time.time()                                          # pressed now: hides every tag in the thread up to now
+    _done[_thread(it) if it else ':' + str(ts)] = at
     _save()
 
 
@@ -115,6 +157,15 @@ def set_agent(ts, chat):
     else:
         _agents.pop(ts, None)
     _save()
+
+
+def _load_done(d):
+    if isinstance(d, dict):
+        _done.update({str(k): min(float(v), time.time()) for k, v in d.items()})   # an old file could hold a future
+        return                                                                    # time from a miscopied ts
+    for ts in d or []:                                        # older file: a list of tag ts, Done pressed about now
+        it = next((i for i in _state.get('items') or [] if i['ts'] == str(ts)), None)
+        _done[_thread(it) if it else ':' + str(ts)] = time.time()
 
 
 def start(data_dir):
@@ -129,7 +180,10 @@ def start(data_dir):
             _cfg.update(json.load(f))
     except Exception:
         pass                                                  # no Slack user id: the button stays hidden
-    for path, put in ((_file, lambda d: _state.update(d, checking=False)), (_done_file, _done.update), (_agents_file, _agents.update)):
+    def _put_state(d):
+        _state.update(d, checking=False)
+        _state['items'] = [c for c in (_clean(i) for i in _state.get('items') or [] if isinstance(i, dict)) if c]
+    for path, put in ((_file, _put_state), (_done_file, _load_done), (_agents_file, _agents.update)):
         try:
             with open(path) as f:
                 put(json.load(f))
