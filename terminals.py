@@ -290,13 +290,48 @@ _ASKS = re.compile(r"\?\s*(\*\*)?\s*$|\bwant me to\b|\bshould i\b|\bshall i\b|\b
 
 
 _GOING = re.compile(r"\bstill to (run|do|go)\b|\bi'll (come|check) back\b|\bcome back when\b|\bwhen (it|the|each|that|this)\b[^.]{0,60}\b(finish|finishes|lands|completes|is done)\b|"
-                    r"\bwaiting (for|on) (?!you|anything|nothing)|\bstanding down\b|\bwill (ask|ping|tell) (you )?when\b|\bowns (the|that|this)\b|\bis running\b|\bis running now\b|\bstill running\b|\bqueued\b|\bin progress\b|\bpending\b|\bnothing new\b|\bwatching\b|\bnext check\b|\bwill (check|look) again\b", re.I)
+                    r"\bwaiting (for|on) (?!you|anything|nothing)|\bstanding down\b|\bwill (ask|ping|tell) (you )?when\b|\bowns (the|that|this)\b|\bis running\b|\bis running now\b|\bstill running\b|\bqueued\b|\bin progress\b|\bpending\b|\bnothing new\b|\bwatching\b|\bnext check\b|\bwill (check|look) again\b|\bhas(n't| not) finished\b|\bnot (done|finished) yet\b|\bif it (passes|fails)\b", re.I)
 
 
 # "nothing you need to do here" trips _ASKS on its own words; this says the opposite (Cory's Jam b053e1f0, 14 Dec 2026)
 _NOT_YOU = re.compile(r"\bnothing (you need|for you|needed from you|(i|we) need from you|you have to)\b|\b(doesn't|does not|don't|do not) need anything from you\b|"
                       r"\bno action (needed|required)( from you)?\b|\bnothing (is )?needed from you\b|\b(isn't|is not|not) waiting on (you|anything)\b|\bstanding down\b", re.I)
 _QUESTION = re.compile(r"\?\s*(\*\*)?\s*$")
+# "No other drafts are waiting for you" / "it needs nothing from you" read as asks on their own words; these negated phrases are cut out before _ASKS looks (Cory, 22 Dec 2026)
+_NEG_ASK = re.compile(r"\b(no|none of|nothing|not|never|doesn't|don't|won't|didn't)\b[^.?!\n]{0,40}?\b(is |are )?(waiting (on|for) you|needs? (you|your)\b|you need to|for you to)\b|\bneeds? nothing from you\b", re.I)
+
+
+# A hand-off to Cory anywhere in the reply, not only in its last lines (Cory, 22 Dec 2026: a chat ended "**Your one step:** ... click
+# Sign in with Google ... Reply "in" when you're done." and then went on with notes, so its character never said it needed him)
+_HANDOFF = re.compile(r"\byour (one |only |next |last )?(steps?|move|action)\b\s*(\*\*)?\s*(:|is\b|are\b)|\bonly you can\b|"
+                      r"\bnext step\b\s*(\*\*)?\s*:\s*(\*\*)?\s*(review|send|press|click|open|run|delete|tell|say|reply|sign|log|approve|pick|choose|type|paste|merge|close)\b|"
+                      r"\breply\s+(with\s+)?[\"'\u201c\u2018*`]+[^\"'\u201d\u2019*`\n]{1,24}[\"'\u201d\u2019*`]+\s*(when|once|after|if)\b|"
+                      r"\b(when|once) you('re| are|'ve| have)\s+(done|in|signed in|logged in|finished|ready)\b|"
+                      r"\b(i|we) need you to\b|\bneeds? you to\b|\b(is|are|i'm|i am|we're|we are) (blocked|waiting) on you\b|\bover to you\b|\bis blocked on (one|a|your)\b", re.I)
+
+
+def needs_you(text):
+    """True when a finished reply leaves Cory something to do: a question, a hand-off ("Your one step: ...", "Reply "in" when you're done"),
+    or an ask in its last lines. Negated asks ("nothing you need to do", "no drafts are waiting for you") never count."""
+    t = (text or '').strip()
+    if not t:
+        return False
+    if _QUESTION.search(t) or _HANDOFF.search(_NEG_ASK.sub(' ', t)):
+        return True
+    tail = t[-700:]
+    if _NOT_YOU.search(tail):
+        return False
+    return any(not _CHAT_WEAK.match(m.group(0)) for m in _ASKS.finditer(_NEG_ASK.sub(' ', tail)))
+
+
+# _ASKS words that, in a chat's report, are mostly description ("pressed Cancel at each confirm", "chats that need you", a "?" inside a
+# quoted draft), so they alone do not make a chat need him; a Terminal window still counts them (its AI brief checks them)
+_CHAT_WEAK = re.compile(r"(confirm|approve|needs? (you|your)|waiting (on|for) you|your (ok|approval|answer|decision|login|sign-in)|blocked on|\?\s*(\*\*)?\s*)$", re.I)
+
+
+def _asks(text):
+    """The _ASKS match in text once the negated phrases ("no drafts are waiting for you") are taken out, else None."""
+    return _ASKS.search(_NEG_ASK.sub(' ', text))
 
 
 def _no_ask(w):
@@ -364,9 +399,11 @@ def _verdict(w):
     if mine or not text:
         return 'attention'                          # your message has no answer yet (it was stopped), or nothing was said
     tail = text.strip()[-700:]
+    if _HANDOFF.search(_NEG_ASK.sub(' ', text)) and not _draft_sent(w, tail):
+        return 'attention'                          # it handed him a step to do ("Your one step: ...", "reply X when you're done")
     if _NOT_YOU.search(tail) and not _QUESTION.search(tail):
         return 'waiting' if _GOING.search(tail) else 'close'      # it says outright it needs nothing from him
-    if _ASKS.search(tail):
+    if _asks(tail):
         if _no_ask(w):
             return 'waiting'                        # the words looked like an ask, but the AI summary says it needs nothing from him
         if _draft_sent(w, tail):
@@ -627,7 +664,7 @@ def _plain(s):
 def _guess(w, text):
     sents = [_plain(x) for x in re.split(r'(?<=[.?!])\s+|\n+', (text or '').strip())]
     sents = [x for x in sents if len(x) > 3]
-    ask = next((x for x in reversed(sents[-14:]) if _ASKS.search(x)), '')
+    ask = next((x for x in reversed(sents[-14:]) if _asks(x)), '')
     summary = w.get('recap') or (sents[0] if sents else '') or w.get('title', '')
     return {'summary': _clip(summary, 170), 'ask': _clip(ask, 190), 'options': [], 'by': 'guess'}
 

@@ -18,6 +18,7 @@ import signoff        # Cory's QA sign-off alarm: Goku's Spirit Bomb (Tokyo worl
 import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and press the Jam extension
 import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
 import chrometabs    # Claude's Chrome tabs close once their Claude is gone or idle (Cory's Jam 3524a682)
+import mentions      # 💬 Slack tags waiting on a reply (Cory's Jam 520a78d7): red bouncing button under 🖥️ HeyGen Computer
 import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -765,7 +766,7 @@ def run(pk, c):
                         c.pop('ask', None)
                     c['msgs'].append([0, final, {'secs': int(time.time() - c.get('started', time.time())), 'steps': len(c.get('steps', []))} | ({'opts': made} if made else {}) | ({'mode': mode} if mode in MODE_RULES else {}) | {'model': chat_model(c)}])
                     note_arts(STATE[pk], c)                          # a page this reply made goes on the project's list of artifacts
-                    c.update(partial='', doing='', state='waiting' if (cards or final.rstrip().endswith('?')) and not err else 'done', at=time.time())
+                    c.update(partial='', doing='', state='waiting' if (cards or terminals.needs_you(final)) and not err else 'done', at=time.time())      # needs_you: a question, or a step handed to her ("Your one step: ... reply 'in' when you're done", 22 Dec 2026)
                     save(pk)
                 if c.get('auto') and not c.get('fam') and not c.get('hidden'):
                     threading.Thread(target=smart_title, args=(pk, c), daemon=True).start()
@@ -919,7 +920,8 @@ def run(pk, c):
             if posted and c['id'] not in STOPPED and not (reply or texts or err):      # its last reply is already in the chat: nothing more to add
                 with LOCK:
                     if c.get('state') == 'working':
-                        c.update(partial='', doing='', state='done', at=time.time())
+                        last = next((m[1] for m in reversed(c.get('msgs', [])) if m and isinstance(m[1], str)), '') if c.get('msgs') and c['msgs'][-1][0] == 0 else ''
+                        c.update(partial='', doing='', state='waiting' if (c.get('ask') or terminals.needs_you(last)) else 'done', at=time.time())      # woke for background work and ended with nothing new: its posted reply still decides (22 Dec 2026)
                     save(pk)
                 continue
             if c['id'] in STOPPED:
@@ -1387,6 +1389,14 @@ def api(h, method, path, body):
         signoff.open_page(); return 200, {'ok': True}
     if method == 'POST' and u.path == '/api/signoff/check':  # look again now
         signoff.check_soon(0); return 200, {'ok': True}
+    if u.path == '/api/mentions':                            # 💬 Slack tags Cory has not replied to (mentions.py)
+        return 200, mentions.status()
+    if method == 'POST' and u.path == '/api/mentions/open':  # open one in Slack
+        return 200, {'ok': mentions.open_link(str(body.get('ts', '')))}
+    if method == 'POST' and u.path == '/api/mentions/done':  # handled another way (a reaction, said it in person): hide it
+        mentions.mark_done(str(body.get('ts', ''))); return 200, {'ok': True}
+    if method == 'POST' and u.path == '/api/mentions/check': # look again now
+        mentions.check_soon(0); return 200, {'ok': True}
     if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
         return 200, {'windows': terminals.listing()}
     if u.path == '/api/meetnotes':                           # 📝 Meeting notes pane (Cory's Jam 3e52e77e, 15 Dec 2026): GET one date's sections, POST saves one section
@@ -1871,5 +1881,6 @@ if __name__ == '__main__':
         daemon_threads = True
     terminals.start(DATA)
     signoff.start(DATA)
+    mentions.start(DATA)
     chrometabs.start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()

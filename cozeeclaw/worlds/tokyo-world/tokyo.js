@@ -503,7 +503,7 @@
     if (o.ko > 0) { ctx.save(); ctx.font = '15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; for (let k = 0; k < 3; k++) { const a = t * 6 + k * 2.09; ctx.globalAlpha = Math.min(1, o.ko * 2); ctx.fillText('💫', x + Math.cos(a) * w * .38, y0 + h * .1 + Math.sin(a) * h * .06); } ctx.restore(); }
     /* what it is doing */
     const hx = x + w * .3, hy = y0 + h * .06;
-    if (wait) T ? bubble(hx, hy, '❗ Needs you', '#ff3b4e', '#ffffff', 13) : bubble(hx, hy, '!', '#ffd23e', '#2a1a00', 15);
+    if (wait) bubble(hx, hy, '❗ Needs you', '#ff3b4e', '#ffffff', 13);      /* a chat that needs him says so in words too, like a Terminal window (Cory, 22 Dec 2026: a bare "!" was missed) */
     else if (hold) bubble(hx, hy, SPIN[Math.floor(t * 6) % 4] + ' Waiting' + '...'.slice(0, 1 + Math.floor(t * 2) % 3), '#e4dcff', '#2a1a55', 11);
     else if (work) bubble(hx, hy, (c && c.doing ? clip(c.doing, 24) + ' ' : '') + '•••'.slice(0, 1 + Math.floor(t * 3) % 3), '#ffffff', '#1a1430', 11);
     else if (o.say && o.say.t > 0 && !o.mv) bubble(hx, hy, o.say.txt, '#ffffff', '#3a2214', 11.5);      // answering the hero whose turn it is
@@ -1152,7 +1152,65 @@
       setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !c) return; i.value = 'Use HeyGen Computer (the HeyGen connector) to make this video, and send me the link when it is done: ';
         i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
     const place2 = () => { const r = box.getBoundingClientRect(); hgc.hidden = box.hidden; if (r.height) { hgc.style.top = (r.bottom + 8) + 'px'; hgc.style.right = (innerWidth - r.right) + 'px'; } };
-    paint(); place(); place2(); addEventListener('resize', () => { place(); place2(); }); setInterval(() => { place(); place2(); }, 1000);
+    /* 💬 Slack tags (Cory's Jam 520a78d7, 23 Dec 2026): under 🖥️ HeyGen Computer. "If I am tagged on something in Slack and I haven't
+       replied, I want the button to be glowing red and bouncing so that I can review it and reply to it." mentions.py looks every 5 min.
+       Click = list of the tags: Open in Slack, ✍️ Draft reply (a new chat drafts it in the thread, never sends), ✓ Done (hide it). */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-sm { position:fixed; z-index:9; border:1px solid #ffffff55; background:#120d2acc; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 12px -6px #fff; transition:background .15s, color .15s; }
+      .tk-sm:hover { background:#ffffff26; }
+      .tk-sm.hot { border-color:#ff4d5e; background:#d3122bdd; box-shadow:0 0 18px 2px #ff2d45, 0 0 40px 6px #ff2d4588, inset 0 0 10px #ffb3bb88; animation:tkSmBounce 1s ease-in-out infinite, tkSmGlow 1.4s ease-in-out infinite; }
+      .tk-sm.hot:hover { background:#ff2d45; animation-play-state:paused; }
+      @keyframes tkSmBounce { 0%,100% { transform:translateY(0) } 30% { transform:translateY(-9px) } 50% { transform:translateY(0) } 65% { transform:translateY(-4px) } 80% { transform:translateY(0) } }
+      @keyframes tkSmGlow { 0%,100% { box-shadow:0 0 14px 1px #ff2d45, 0 0 30px 4px #ff2d4566 } 50% { box-shadow:0 0 26px 6px #ff2d45, 0 0 60px 14px #ff2d4599 } }
+      .tk-sm[hidden], body.wb .tk-sm, body.beside .tk-sm, body.leaving .tk-sm { display:none !important; }
+      .tk-smp { position:fixed; z-index:30; width:min(420px, 90vw); max-height:min(70vh, 640px); overflow:auto; background:#120d2af2; color:#fff; border:1px solid #ff4d5e88; border-radius:18px; padding:14px; box-shadow:0 18px 50px -10px #000c, 0 0 24px -8px #ff2d45; backdrop-filter:blur(14px); font:500 13px/1.4 var(--body, system-ui); }
+      .tk-smp[hidden] { display:none !important; }
+      .tk-smp h4 { margin:0 0 4px; font:800 15px/1.2 var(--body, system-ui); display:flex; align-items:center; gap:8px; }
+      .tk-smp h4 span { flex:1; }
+      .tk-smp .sub { opacity:.65; font-size:12px; margin-bottom:10px; }
+      .tk-smp .it { background:#ffffff12; border:1px solid #ffffff1f; border-radius:12px; padding:10px 11px; margin-top:8px; }
+      .tk-smp .who { font-weight:800; } .tk-smp .ch { opacity:.7; font-weight:600; } .tk-smp .ago { opacity:.55; font-size:11.5px; float:right; }
+      .tk-smp .tx { margin:5px 0 8px; opacity:.92; word-break:break-word; }
+      .tk-smp button { border:1px solid #ffffff40; background:#ffffff14; color:#fff; font:700 12px/1 var(--body, system-ui); padding:7px 10px; border-radius:999px; cursor:pointer; margin-right:6px; }
+      .tk-smp button:hover { background:#ffffff30; } .tk-smp button.go { background:#ff2d45; border-color:#ff2d45; } .tk-smp button.go:hover { background:#ff5266; }
+      .tk-smp .x { margin:0; padding:5px 9px; }
+      .tk-smp .none { padding:18px 4px; text-align:center; opacity:.8; }
+    </style>`);
+    const sm = document.createElement('button'); sm.type = 'button'; sm.className = 'tk-sm'; sm.hidden = true;
+    const smp = document.createElement('div'); smp.className = 'tk-smp'; smp.hidden = true; smp.setAttribute('role', 'dialog'); smp.setAttribute('aria-label', 'Slack tags waiting on your reply');
+    document.body.append(sm, smp);
+    const SM = { data: null }, smEsc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    const smAgo = s => { const m = Math.round((Date.now() / 1000 - (+s || 0)) / 60); return !s ? '' : m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+    const smItems = () => (SM.data && SM.data.items) || [];
+    const smPaint = () => { const n = smItems().length; sm.classList.toggle('hot', n > 0);
+      sm.textContent = n ? `💬 ${n} Slack tag${n === 1 ? '' : 's'} to answer` : '💬 Slack tags ✓';
+      sm.title = n ? 'You were tagged in Slack and have not replied. Click to review and reply.' : 'No Slack tags waiting on your reply' + (SM.data && SM.data.checked ? ' (checked ' + smAgo(SM.data.checked) + ')' : '');
+      if (!smp.hidden) smRender(); };
+    function smRender() { const d = SM.data || {}, l = smItems();
+      smp.innerHTML = `<h4><span>💬 Slack tags waiting on you</span><button type="button" class="x" data-smcheck title="Look in Slack again now">${d.checking ? '⏳' : '↻'}</button><button type="button" class="x" data-smclose title="Close">✕</button></h4>
+        <div class="sub">${d.checking ? 'Looking in Slack now…' : d.checked ? 'Checked ' + smAgo(d.checked) : 'Not checked yet'}${d.ok === false ? ' · last look failed, showing the one before' : ''} · people only, last 7 days</div>` +
+        (l.length ? l.map(i => `<div class="it" data-ts="${smEsc(i.ts)}"><span class="ago">${smAgo(i.ts)}</span><span class="who">${smEsc(i.from)}</span> <span class="ch">in ${smEsc(i.channel)}</span>
+          <div class="tx">${smEsc(i.text)}</div><button type="button" class="go" data-smopen>Open in Slack</button><button type="button" data-smdraft>✍️ Draft reply</button><button type="button" data-smdone title="Hide it: you handled it another way">✓ Done</button></div>`).join('')
+          : `<div class="none">Nothing waiting. Every tag has your reply. 🎉</div>`); }
+    async function smPoll() { try { const r = await fetch('/api/mentions'); if (r.ok) SM.data = await r.json(); } catch (e) {} smPaint(); }
+    const smPost = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).catch(() => {});
+    sm.addEventListener('click', e => { e.stopPropagation(); if (UI.sfx) UI.sfx('click'); smp.hidden = !smp.hidden; if (!smp.hidden) { smRender(); place3(); } });
+    smp.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; const it = b.closest('.it'), ts = it && it.dataset.ts, item = smItems().find(i => i.ts === ts);
+      if (b.dataset.smclose !== undefined) { smp.hidden = true; return; }
+      if (b.dataset.smcheck !== undefined) { if (SM.data) SM.data.checking = true; smRender(); smPost('/api/mentions/check'); [3, 30, 60, 90].forEach(t => setTimeout(smPoll, t * 1000)); return; }
+      if (b.dataset.smopen !== undefined && ts) { smPost('/api/mentions/open', { ts }); return; }
+      if (b.dataset.smdone !== undefined && ts) { SM.data.items = smItems().filter(i => i.ts !== ts); smPost('/api/mentions/done', { ts }); smPaint(); return; }
+      if (b.dataset.smdraft !== undefined && item) { smp.hidden = true; const c = plainChat({ title: 'Slack reply: ' + item.from, short: 'Reply' });
+        setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !c) return;
+          i.value = `${item.from} tagged me in Slack (${item.channel}) and I have not replied: ${item.link}\nRead the whole thread, then draft my reply in that thread with slack_send_message_draft. Draft only, never send. Show me the draft here. My notes for the reply: `;
+          i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); } });
+    addEventListener('keydown', e => { if (!smp.hidden && e.key === 'Escape') { smp.hidden = true; } });
+    document.addEventListener('click', e => { if (!smp.hidden && !smp.contains(e.target) && e.target !== sm) smp.hidden = true; });
+    const place3 = () => { const r = hgc.getBoundingClientRect(); sm.hidden = hgc.hidden || !(SM.data && SM.data.configured); if (sm.hidden) smp.hidden = true;
+      if (r.height) { sm.style.top = (r.bottom + 8) + 'px'; sm.style.right = (innerWidth - r.right) + 'px'; }
+      const q = sm.getBoundingClientRect(); if (q.height) { smp.style.top = (q.bottom + 8) + 'px'; smp.style.right = (innerWidth - q.right) + 'px'; } };
+    smPoll(); setInterval(smPoll, 30000);
+    paint(); place(); place2(); place3(); addEventListener('resize', () => { place(); place2(); place3(); }); setInterval(() => { place(); place2(); place3(); }, 1000);
   })();
   requestAnimationFrame(frame);
   pollTerms();

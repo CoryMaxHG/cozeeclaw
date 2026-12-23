@@ -11,7 +11,7 @@ A tab is closed when every session that used it:
   - has sat idle (not working) for IDLE_MIN minutes.
 A Cozeeclaw window closed with "Close" or "Check windows" closes its Claude's tabs at once (close_for).
 
-Never closed: a tab no Claude session used (Cory's own tabs), the tab he is looking at (front tab of the front window while
+Never closed: a tab no Claude session used (Cory's own tabs), a tab whose Claude's last reply waits on him (_waits_on_him), the tab he is looking at (front tab of the front window while
 Chrome is the front app), and any tab of a session still working. Only tool calls made after Chrome last started count,
 so an old chat can never claim a new tab that happens to get the same id. Mac only (AppleScript); elsewhere it does nothing.
 """
@@ -21,6 +21,7 @@ HOME = os.path.expanduser('~')
 PROJECTS = os.path.join(HOME, '.claude', 'projects')
 SESSIONS = os.path.join(HOME, '.claude', 'sessions')
 IDLE_MIN = 30              # an idle Claude's tabs go after this many quiet minutes (a chat's Claude also stops after 30)
+WAIT_MAX_H = 24            # a Claude waiting on Cory keeps its tabs this long after its last word
 EVERY = 60                 # seconds between sweeps
 LOOK_BACK_DAYS = 3         # chat files older than this cannot hold a tab of the running Chrome
 _TAB = re.compile(r'tabId"?\s*[:=]?\s*"?(\d{6,})')
@@ -141,6 +142,21 @@ def _live():
     return out
 
 
+def _waits_on_him(sid):
+    """True when this session's last reply hands Cory something to do in Chrome or elsewhere ("Your one step: click Sign in with
+    Google ... reply 'in' when you're done") and he has not answered yet: its tabs are what he needs, so they stay (22 Dec 2026).
+    Gives up after WAIT_MAX_H hours of silence."""
+    try:
+        import terminals                     # here, not at the top: terminals imports this file
+        f = terminals._session_file(sid)
+        if not f or time.time() - os.path.getmtime(f) > WAIT_MAX_H * 3600:
+            return False
+        text, mine = terminals._said(sid)
+        return bool(text) and not mine and terminals.needs_you(text)
+    except Exception:
+        return False
+
+
 def _tabs():
     """[(window id, tab id, url)] for every Chrome tab, and the tab Cory is looking at (or None)."""
     s = _osa('''set out to ""
@@ -202,6 +218,8 @@ def sweep(only_sid=None):
                     continue
             elif any(s in live and (live[s]['busy'] or live[s]['quiet'] < IDLE_MIN * 60) for s in sids):
                 continue
+            elif any(_waits_on_him(s) for s in sids):
+                continue                    # its Claude ended asking him to do something (often right in this tab): never taken away
             go.append((wid, tid))
         closed = _close(go)
         if closed:
