@@ -14,6 +14,12 @@ A Cozeeclaw window closed with "Close" or "Check windows" closes its Claude's ta
 Never closed: a tab no Claude session used (Cory's own tabs), a tab whose Claude's last reply waits on him (_waits_on_him), the tab he is looking at (front tab of the front window while
 Chrome is the front app), and any tab of a session still working. Only tool calls made after Chrome last started count,
 so an old chat can never claim a new tab that happens to get the same id. Mac only (AppleScript); elsewhere it does nothing.
+
+Claude tab groups no chat here owns (Cory's Jam c152dd5e, 23 Dec 2026: "if they are done close them ... or do something that I know
+they're still unsolved"). Claude in Chrome puts its tabs in a group it labels itself: "⌛Claude" while working, "✅Claude" when done.
+Cloud and claude.ai sessions leave no chat file here, so the sweep also reads the labels off Chrome's tab strip (Accessibility, the same
+access the 🔴 Jam button uses). A tab in a done group that no live Claude here owns closes after DONE_MIN minutes of staying done (time
+to read what it finished on); a working group's tab is never closed and shows on the deck as "⌛ N Claude tabs working" (status()).
 """
 import glob, json, os, re, subprocess, sys, threading, time, datetime
 
@@ -24,12 +30,17 @@ IDLE_MIN = 30              # an idle Claude's tabs go after this many quiet minu
 WAIT_MAX_H = 24            # a Claude waiting on Cory keeps its tabs this long after its last word
 EVERY = 60                 # seconds between sweeps
 LOOK_BACK_DAYS = 3         # chat files older than this cannot hold a tab of the running Chrome
+DONE_MIN = 10             # a "✅Claude" group's tab nobody here owns closes after it has stayed done this long
 _TAB = re.compile(r'tabId"?\s*[:=]?\s*"?(\d{6,})')
 _TAB_URL = re.compile(r'tabId"?\s*[:=]?\s*"?(\d{6,})[^\n]{0,300}?(https?://[^\s"\\)<>]+)')      # "tabId N: "title" (https://…)" and {"tabId": N, "url": …}
 
 _lock = threading.Lock()
 _files = {}                # chat file -> {'off': bytes read, 'sid': session, 'uses': set(tool_use ids), 'tabs': {tab: last time}}
 _last = {'at': 0, 'closed': []}
+_done = {}                 # tab id -> when it was first seen in a done ("✅Claude") group
+_seen = {}                 # tab id -> when it was first seen in a working ("⌛Claude") group
+_groups_now = {'working': [], 'done': [], 'at': 0}
+_PART = re.compile(r' - Part of group (.+)$')
 
 
 def _osa(script, timeout=10):
@@ -214,6 +225,127 @@ return out''')
     return [tuple(l.split('|', 2)) for l in (s or '').splitlines() if l.count('|') >= 2]
 
 
+_STRIP = r'''
+on findStrip(e, depth)
+  tell application "System Events"
+    if depth > 10 then return missing value
+    try
+      set kids to UI elements of e
+    on error
+      return missing value
+    end try
+    repeat with k in kids
+      try
+        set r to role of k
+        if r is "AXTabGroup" then
+          if (count of (radio buttons of k)) > 0 then return k
+        else if r is not "AXWebArea" and r is not "AXScrollArea" and r is not "AXToolbar" then
+          set f to my findStrip(k, depth + 1)
+          if f is not missing value then return f
+        end if
+      end try
+    end repeat
+  end tell
+  return missing value
+end findStrip
+
+set out to ""
+tell application "System Events"
+  if not (exists process "Google Chrome") then return ""
+  set ws to windows of process "Google Chrome"
+end tell
+repeat with w in ws
+  set s to my findStrip(w, 0)
+  if s is not missing value then
+    tell application "System Events"
+      set out to out & "W|" & linefeed
+      repeat with b in radio buttons of s
+        set out to out & "T|" & (description of b) & linefeed
+      end repeat
+    end tell
+  end if
+end repeat
+return out'''
+
+
+def _tab_info():
+    """[(window id, [(tab id, title, url)])] in tab-strip order."""
+    s = _osa('''set out to ""
+tell application "Google Chrome"
+  set wids to id of every window
+  repeat with i from 1 to count of wids
+    set wi to item i of wids
+    try
+      set tids to id of every tab of window id wi
+      set ts to title of every tab of window id wi
+      set us to URL of every tab of window id wi
+      set out to out & "W" & (character id 31) & wi & linefeed
+      repeat with j from 1 to count of tids
+        set out to out & "T" & (character id 31) & (item j of tids) & (character id 31) & (item j of ts) & (character id 31) & (item j of us) & linefeed
+      end repeat
+    end try
+  end repeat
+end tell
+return out''')
+    wins = []
+    for line in (s or '').splitlines():
+        a = line.split('\x1f')
+        if a[0] == 'W' and len(a) == 2:
+            wins.append((a[1], []))
+        elif a[0] == 'T' and len(a) == 4 and wins:
+            wins[-1][1].append((a[1], a[2], a[3]))
+    return wins
+
+
+def _same(ax, title, url):
+    """Does the tab strip's name for a tab (title plus Chrome's notes such as "- High memory usage") belong to this tab?"""
+    t = (title or '').strip()
+    if t and (ax.startswith(t[:60]) or t.startswith(ax[:60])):
+        return True
+    u = re.sub(r'^[a-z]+://', '', url or '')
+    return bool(u) and (ax.startswith(u[:40]) or u.startswith(ax[:40]))
+
+
+def groups():
+    """tab id -> (group label, title, url, window id) for every Chrome tab that sits in a tab group. Reads the window tab strips
+    (Accessibility; none at all when the helper may not read them) and lines them up with Chrome's own tab list by order and title."""
+    s = _osa(_STRIP, timeout=20)
+    if not s:
+        return {}
+    strips = []
+    for line in s.splitlines():
+        if line.startswith('W|'):
+            strips.append([])
+        elif line.startswith('T|') and strips:
+            strips[-1].append(line[2:])
+    out, used = {}, set()
+    for strip in strips:
+        names = [_PART.sub('', d) for d in strip]
+        best, score = None, 0
+        for wid, tabs in _tab_info():
+            if wid in used or len(tabs) != len(strip):
+                continue
+            n = sum(_same(a, t, u) for a, (_, t, u) in zip(names, tabs))
+            if n > score:
+                best, score = (wid, tabs), n
+        if not best or score * 2 < len(strip):
+            continue                      # cannot tell which window this strip is: leave its tabs alone
+        used.add(best[0])
+        for d, a, (tid, t, u) in zip(strip, names, best[1]):
+            m = _PART.search(d)
+            if m and _same(a, t, u):
+                out[tid] = (m.group(1).strip(), t, u, best[0])
+    return out
+
+
+def _is_claude(label):
+    return 'claude' in label.lower()
+
+
+def _is_done(label):
+    return label.startswith(('✅', '❌', '✔'))
+
+
 def _close(ids):
     closed = []
     for wid, tid in ids:
@@ -248,11 +380,87 @@ def sweep(only_sid=None):
             elif any(_waits_on_him(s) for s in sids):
                 continue                    # its Claude ended asking him to do something (often right in this tab): never taken away
             go.append((wid, tid))
+        if not only_sid:
+            go += _group_pass(rows, own, live, front)
         closed = _close(go)
         if closed:
             _last.update(at=time.time(), closed=closed)
             print(f'chrometabs: closed {len(closed)} Claude tab(s)', flush=True)
         return {'closed': len(closed)}
+
+
+def _group_pass(rows, own, live, front):
+    """The "⌛Claude" / "✅Claude" groups (Jam c152dd5e): returns the done-group tabs to close; remembers the working ones for status().
+    Call with _lock held."""
+    now = time.time()
+    try:
+        g = groups()
+    except Exception:
+        g = {}
+    present = {tid for _, tid in rows}
+    for d in (_done, _seen):
+        for tid in [t for t in d if t not in present or t not in g]:
+            d.pop(tid)
+    go, working, done = [], [], []
+    for wid, tid in rows:
+        if tid not in g or not _is_claude(g[tid][0]):
+            continue
+        label, title, url, _ = g[tid]
+        info = {'tab': tid, 'title': title, 'url': url, 'label': label}
+        if not _is_done(label):
+            _done.pop(tid, None)
+            info['since'] = _seen.setdefault(tid, now)
+            working.append(info)
+            continue
+        _seen.pop(tid, None)
+        first = _done.setdefault(tid, now)
+        sids = own.get(tid) or set()
+        mine = any(s in live and (live[s]['busy'] or live[s]['quiet'] < IDLE_MIN * 60) for s in sids) or any(_waits_on_him(s) for s in sids)
+        info['closes_in'] = max(0, int(first + DONE_MIN * 60 - now))
+        if sids:
+            continue                      # a chat here owns it: the rules above decide
+        if tid == front or mine:
+            info['closes_in'] = None
+        elif now - first >= DONE_MIN * 60:
+            go.append((wid, tid))
+            continue
+        done.append(info)
+    _groups_now.update(working=working, done=done, at=now)
+    return go
+
+
+def status():
+    """For the deck's ⌛ chip: Claude tabs still working in Chrome, and finished ones about to close."""
+    return {'working': list(_groups_now['working']), 'done': list(_groups_now['done']), 'at': _groups_now['at']}
+
+
+def _bring(wid, tid):
+    return _osa(f'''tell application "Google Chrome"
+  set w to window id {wid}
+  set tids to id of every tab of w
+  repeat with j from 1 to count of tids
+    if (item j of tids) as text is "{tid}" then set active tab index of w to j
+  end repeat
+  try
+    if minimized of w then set minimized of w to false
+  end try
+  set index of w to 1
+  activate
+end tell
+return "ok"''')
+
+
+def show_tab(tid):
+    """The ⌛ chip was clicked: bring that working Claude tab forward."""
+    tid = str(tid or '')
+    if sys.platform != 'darwin' or not tid.isdigit():
+        return 400, {'error': 'No tab to show.'}
+    where = {t: w for w, t, _ in _tab_urls()}
+    if tid not in where:
+        return 404, {'error': 'That tab is already closed.'}
+    if _bring(where[tid], tid) is None:
+        return 500, {'error': 'Chrome did not let me switch to the tab.'}
+    return 200, {'ok': True}
 
 
 _has = {}                  # sid -> (checked at, has tabs): the cards ask every few seconds
@@ -361,5 +569,7 @@ if __name__ == '__main__':          # `python3 chrometabs.py` = one sweep now; `
         for wid, tid in rows:
             if tid in own:
                 print(tid, 'front' if tid == front else '', {s[:8]: live.get(s, 'gone') for s in own[tid]})
+        for tid, (label, title, url, wid) in groups().items():
+            print('group', repr(label), tid, 'owned' if tid in own else 'no chat here', title[:60])
     else:
         print(sweep())

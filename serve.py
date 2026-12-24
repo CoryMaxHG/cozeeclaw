@@ -19,6 +19,7 @@ import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and 
 import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
 import chrometabs    # Claude's Chrome tabs close once their Claude is gone or idle (Cory's Jam 3524a682)
 import mentions      # 💬 Slack tags waiting on a reply (Cory's Jam 520a78d7): red bouncing button under 🖥️ HeyGen Computer
+import ccupdate      # ⬆️ Claude Code update button (Cory's Jam 78ea0e2f): green glowing button under 💬 Slack tags runs brew upgrade
 import iostest       # 📱 Phone app tests button (Cory, 23 Dec 2026): run the iPhone suite, live progress, ETA, possible bugs
 import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
@@ -1400,6 +1401,12 @@ def api(h, method, path, body):
         mentions.check_soon(0); return 200, {'ok': True}
     if method == 'POST' and u.path == '/api/mentions/agent': # an agent chat took this tag (chat id) or let it go (no chat)
         mentions.set_agent(str(body.get('ts', '')), body.get('chat')); return 200, {'ok': True}
+    if u.path == '/api/ccupdate':                            # ⬆️ is a newer Claude Code out? (ccupdate.py)
+        return 200, ccupdate.status()
+    if method == 'POST' and u.path == '/api/ccupdate/run':   # update it now (brew upgrade --cask claude-code)
+        return 200, {'ok': ccupdate.run_update()}
+    if method == 'POST' and u.path == '/api/ccupdate/check': # look again now
+        ccupdate.check_soon(); return 200, {'ok': True}
     if u.path == '/api/iostest':                             # 📱 phone tests: running? progress, ETA, results (iostest.py)
         return 200, iostest.status()
     if method == 'POST' and u.path == '/api/iostest/run':    # start a run (all, or one area folder)
@@ -1419,6 +1426,10 @@ def api(h, method, path, body):
         return jamclick.press(dry=bool(body.get('dry')))
     if method == 'POST' and u.path == '/api/chrometab':     # 🧭 Open its Chrome tab (Cory's Jam c9cd66fc, 23 Dec 2026): the tab a card's Claude asks him to click in
         return chrometabs.show(str(body.get('sid') or ''))
+    if u.path == '/api/chromegroups':                        # ⌛ Claude tab groups in Chrome (Cory's Jam c152dd5e, 23 Dec 2026): working ones, and done ones about to close
+        return 200, chrometabs.status()
+    if method == 'POST' and u.path == '/api/chromegroups/show':  # the ⌛ chip: bring one working Claude tab forward
+        return chrometabs.show_tab(body.get('tab'))
     if method == 'POST' and u.path == '/api/termcheck':      # 🧹 Check windows (Cory's Jam, 13 Dec 2026): close every finished one, count the ones that need him
         return 200, terminals.check_all()
     if u.path == '/api/termbrief':                          # Talk panel (Cory's Jam 70ca1a69, 13 Dec 2026): what a window is doing + the one thing it needs from him
@@ -1895,5 +1906,6 @@ if __name__ == '__main__':
     terminals.start(DATA)
     signoff.start(DATA)
     mentions.start(DATA)
+    ccupdate.start()
     chrometabs.start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()

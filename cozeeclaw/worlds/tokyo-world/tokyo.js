@@ -50,7 +50,9 @@
   const SPIN = '◐◓◑◒';
   /* Cory's Jam 5c3062bc (17 Dec 2026): it only wanted him to send its Slack draft, and Slack shows he did (drafts.py) */
   const termSent = w => !!(w && w.draft && w.draft.sent === true && termDone(w));
-  const termSub = w => termSent(w) ? '✓ You sent the draft · can close' : w.state === 'working' ? 'Working…' : termHolds(w) ? 'Waiting…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
+  /* 🧹 checked its main task and could not prove it done (Cory's Jam d627ac7f, 23 Dec 2026): left open, he confirms */
+  const termUnsure = w => !!(w && w.check && w.check.done !== 'yes' && termDone(w) && !termSent(w));
+  const termSub = w => termSent(w) ? '✓ You sent the draft · can close' : w.state === 'working' ? 'Working…' : termHolds(w) ? 'Waiting…' : w.verdict === 'working' ? 'Still going' : termNeeds(w) ? 'Needs you' : termUnsure(w) ? (w.check.done === 'no' ? '❔ Not done yet?' : '❔ Not sure it\'s done') : termDone(w) ? 'Can close' : w.state === 'stopped' ? 'Claude stopped · click' : 'Claude is ready';
   /* no duplicates (Cory, 11 Dec 2026): a Terminal's character is always someone not already on the street. Main characters of every anime come first, then the rest of each cast. */
   const idOf = s => s.name + '|' + s.anime;
   let POOL = null;
@@ -528,6 +530,7 @@
     else if (work) bubble(hx, hy, (c && c.doing ? clip(c.doing, 24) + ' ' : '') + '•••'.slice(0, 1 + Math.floor(t * 3) % 3), '#ffffff', '#1a1430', 11);
     else if (o.say && o.say.t > 0 && !o.mv) bubble(hx, hy, o.say.txt, '#ffffff', '#3a2214', 11.5);      // answering the hero whose turn it is
     else if (T && !fresh && !hot) bubble(hx, hy, '📝 ' + clip(T.title, 18), '#fff6e6', '#4a2c1a', 10.5);
+    else if (fresh && termUnsure(T)) bubble(hx, hy, '❔ Done? check me', '#ffe27a', '#3a2a00', 11);      // 🧹 could not prove its task done (Jam d627ac7f)
     else if (fresh) { bubble(hx, hy, T ? '✓ Can close' : '✓ ready', '#4dff88', '#06240f', 11); for (let k = 0; k < 4; k++) { const a = t * 2 + k * 1.57; ctx.fillStyle = hexA('#fff6a0', .6 + Math.sin(t * 6 + k) * .4); ctx.font = '11px sans-serif'; ctx.fillText('✦', x + Math.cos(a) * w * .55, y0 + h * .35 + Math.sin(a) * h * .22); } }
     /* the name tag: one short line; who they are shows on hover */
     if (o.s > .5 && T && !(hot || fresh || wait || work || hold)) o.tag = null;
@@ -844,9 +847,11 @@
     .tk-find .tkt-res { margin-top:12px; display:flex; flex-direction:column; gap:6px; max-height:min(60vh, 520px); overflow:auto; }
     .tk-find .tkt-res button { all:unset; cursor:pointer; display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border-radius:14px; background:#ffffff08; border:1px solid #ffffff12; } .tk-find .tkt-res button:hover, .tk-find .tkt-res button.tkt-on { background:#ff4fd81f; border-color:#ff7ae077; }
     .tk-find .tkt-res svg { width:34px; height:34px; flex:none; border-radius:50%; background:#2a2050; } .tk-find .tkt-res b { display:block; font-size:14px; } .tk-find .tkt-res small { display:block; font-size:12px; color:#c9bdf5; line-height:1.4; margin-top:2px; } .tk-find .tkt-res mark { background:#ff4fd855; color:#fff; border-radius:3px; padding:0 1px; }
+    .tkc .tkc-row { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; border-radius:14px; background:#ffffff08; border:1px solid #ffffff12; } .tkc .tkc-row em { display:flex; gap:6px; margin-top:7px; font-style:normal; }
+    .tkc .tkc-row em button { all:unset; cursor:pointer; font-size:12px; font-weight:700; padding:5px 10px; border-radius:999px; background:#ffffff14; color:#e4dcff; } .tkc .tkc-row em button.tkc-ok { background:#1f7a46; color:#d8ffe6; } .tkc .tkc-row em button:disabled { opacity:.6; cursor:default; }
     .tk-find .tkt-res i { font-style:normal; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; margin-left:6px; padding:2px 7px; border-radius:999px; background:#ffffff14; color:#b9a8ff; vertical-align:2px; } .tk-find .tkt-res i.tkt-need { background:#ff3b4e; color:#fff; }
   </style>`);
-  const termBadge = w => termSent(w) ? ['tkt-ok', '✓ Draft sent · can close'] : termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
+  const termBadge = w => termSent(w) ? ['tkt-ok', '✓ Draft sent · can close'] : termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termUnsure(w) ? ['tkt-hold', termSub(w)] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
   function talk(w, note) { tFor = w.id; clearTimeout(tPoll); const [cls, lab] = termBadge(w);
     tdlg.innerHTML = `<div class="tk-card tk-talk" role="dialog" aria-label="${esc(w.title)}"><header><div class="nm">${TSPEC[w.id] ? A.icon(TSPEC[w.id]) : ''}<span>${TSPEC[w.id] ? `<strong>${esc(TSPEC[w.id].name)}</strong> · ${esc(TSPEC[w.id].anime)}` : 'Terminal'}</span></div><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <span class="tkt-st ${cls}">${esc(lab)}</span><h3>${esc(w.title)}</h3>
@@ -865,6 +870,8 @@
       sum.lastChild.textContent = d.summary || d.recap || 'Nothing said yet.'; sum.classList.toggle('tkt-wait', !!d.pending);
       const w0 = TERMS.find(x => x.id === id); if (w0 && d.verdict && d.verdict !== w0.verdict) { w0.verdict = d.verdict; const [c2, l2] = termBadge(w0), b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st ' + c2; b.textContent = l2; } }      // the summary can turn an ask into a wait
       ask.hidden = !d.ask; ask.querySelector('small').textContent = 'Needs from you'; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
+      if (w0) w0.check = d.check || null;
+      if (d.check && d.check.done !== 'yes' && !(d.draft && d.draft.sent === true) && !d.ask) { ask.hidden = false; ask.classList.remove('tkt-wait'); ask.querySelector('small').textContent = d.check.done === 'no' ? 'Main task not done yet?' : 'Not sure the main task is done'; ask.querySelector('span').textContent = (d.check.task ? d.check.task + ': ' : '') + (d.check.why || '') + ' Look, then ✕ Close it if it is done.'; }      /* 🧹 kept it open (Jam d627ac7f) */
       const dr = d.draft; if (w0 && dr) w0.draft = dr;      /* did he already send the Slack draft it asks for? (drafts.py, Jam 5c3062bc) */
       if (dr && dr.sent === true) { ask.hidden = false; ask.classList.remove('tkt-wait'); ask.querySelector('small').textContent = 'Your Slack draft'; ask.querySelector('span').textContent = 'You already sent it' + (dr.when ? ' at ' + dr.when : '') + (dr.where ? ' in ' + dr.where : '') + '. Nothing needed from you.'; const b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st tkt-ok'; b.textContent = '✓ Draft sent · can close'; } }
       else if (dr) say(dr.checked && !dr.pending ? 'Checked Slack at ' + new Date(dr.checked * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ': not sent yet, the draft is still waiting for you. I look again every few minutes.' : 'Checking Slack to see if you already sent it…');
@@ -1061,11 +1068,32 @@
     if (m === 'plain') { b.style.opacity = ''; return plainChat(); }
     fetch('/api/terminal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(m === 'all' ? { menuAll: true } : { menu: +m }) }).finally(() => { b.style.opacity = ''; b.innerHTML = was; setTimeout(pollTerms, 2500); }); };
   /* 🧹 Check windows (Cory's Jam, 13 Dec 2026): closes every Terminal window whose task is finished; the ones that need him jump and say so */
-  const chkB = document.createElement('button'); chkB.className = 'tk-add'; chkB.type = 'button'; chkB.textContent = '🧹 Check windows'; chkB.title = 'Close every Terminal window that is finished; the ones that need you start jumping'; dock.insertBefore(chkB, termB.nextSibling);
-  chkB.onclick = () => { if (chkB.disabled) return; chkB.disabled = true; chkB.textContent = '🧹 Checking…';
+  const chkB = document.createElement('button'); chkB.className = 'tk-add'; chkB.type = 'button'; chkB.textContent = '🧹 Check windows'; chkB.title = 'Close only the Terminal windows whose main task is proven done; the unsure ones stay open for you to confirm'; dock.insertBefore(chkB, termB.nextSibling);
+  /* Cory's Jam d627ac7f (23 Dec 2026): "before it check windows it closes it… see if the actual main task was done, and if you're not sure don't close it".
+     The helper now reads each finished-looking window's main task and closes it only when that is proven done; the rest stay open and are
+     listed here so he can look and confirm. "✓ It's done, close it" is his own close, the same as ✕ Close it on the Talk card. */
+  const cdlg = document.createElement('div'); cdlg.className = 'tk-dlg'; cdlg.hidden = true; document.body.append(cdlg);
+  function checkRows(d) { const un = d.unsure || [], fl = d.failed || [];
+    const row = (r, kind) => { const sp = TSPEC[r.id]; return `<div class="tkc-row" data-row="${esc(r.id)}">${sp ? A.icon(sp) : '<svg></svg>'}<span><b>${esc(r.title)}<i class="${kind === 'no' ? 'tkt-need' : ''}">${kind === 'no' ? 'Not done' : kind === 'fail' ? 'Would not close' : 'Not sure'}</i></b>${r.task ? `<small>Task: ${esc(r.task)}</small>` : ''}<small>${esc(r.why || (kind === 'fail' ? 'Terminal kept it open; it may be asking something there.' : ''))}</small>`
+      + `<em><button type="button" data-copen="${esc(r.id)}">Look at it</button><button type="button" class="tkc-ok" data-cclose="${esc(r.id)}">✓ It's done, close it</button></em></span></div>`; };
+    cdlg.innerHTML = `<div class="tk-card tk-small tk-find tkc" role="dialog" aria-label="Check windows"><header><b>Check windows</b><button type="button" class="x" data-close aria-label="Close">×</button></header>
+      <p class="tk-sub">${d.closed ? `Closed ${d.closed}: their main task was done${(d.closedTitles || []).length ? ' (' + esc(d.closedTitles.slice(0, 4).join(', ')) + (d.closedTitles.length > 4 ? '…' : '') + ')' : ''}.` : 'Closed none.'} ${un.length + fl.length ? `Left ${un.length + fl.length} open: I couldn't prove the main task was done. You decide.` : ''}</p>
+      <div class="tkt-res">${un.map(r => row(r, r.done === 'no' ? 'no' : 'unsure')).join('') + fl.map(r => row(r, 'fail')).join('')}</div></div>`;
+    cdlg.hidden = false; }
+  cdlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') cdlg.hidden = true; });
+  cdlg.addEventListener('click', e => { if (e.target === cdlg) { cdlg.hidden = true; return; } const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.close !== undefined) { cdlg.hidden = true; return; }
+    if (b.dataset.copen) { const w = TERMS.find(x => x.id === b.dataset.copen); cdlg.hidden = true; if (w) { const o = slots['term|' + w.id]; if (o) { o.pop = 1; o.hop = 1; } talk(w); } return; }
+    if (b.dataset.cclose) { const id = b.dataset.cclose, rw = cdlg.querySelector(`[data-row="${CSS.escape(id)}"]`); b.disabled = true; b.textContent = 'Closing…';
+      fetch('/api/termact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, act: 'close' }) }).then(x => x.json()).then(r => {
+        if (r.error) { b.disabled = false; b.textContent = '✓ It\'s done, close it'; const sm = rw && rw.querySelector('small:last-of-type'); if (sm) sm.textContent = r.error; return; }
+        const o = slots['term|' + id]; if (o) o.gone = true; TERMS = TERMS.filter(x => x.id !== id); if (rw) rw.remove(); if (UI.sfx) UI.sfx('click');
+        if (!cdlg.querySelector('.tkc-row')) cdlg.hidden = true; }).catch(() => { b.disabled = false; b.textContent = '✓ It\'s done, close it'; }); } });
+  chkB.onclick = () => { if (chkB.disabled) return; chkB.disabled = true; chkB.textContent = '🧹 Checking each task…';
     fetch('/api/termcheck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(x => x.json()).then(d => {
-      chkB.textContent = '🧹 ' + [d.closed ? `Closed ${d.closed}` : 'None to close', d.attention ? `${d.attention} need${d.attention === 1 ? 's' : ''} you` : '', d.working ? `${d.working} working` : ''].filter(Boolean).join(' · ');
-      (d.closedTitles || []).length && UI.sfx && UI.sfx('click'); }).catch(() => { chkB.textContent = '🧹 Could not check'; })
+      const left = (d.unsure || []).length + (d.failed || []).length;
+      chkB.textContent = '🧹 ' + [d.closed ? `Closed ${d.closed}` : 'None closed', left ? `${left} to confirm` : '', d.attention ? `${d.attention} need${d.attention === 1 ? 's' : ''} you` : '', d.working ? `${d.working} working` : ''].filter(Boolean).join(' · ');
+      (d.closedTitles || []).length && UI.sfx && UI.sfx('click'); if (left) checkRows(d); }).catch(() => { chkB.textContent = '🧹 Could not check'; })
       .finally(() => { pollTerms(); setTimeout(() => { chkB.disabled = false; chkB.textContent = '🧹 Check windows'; }, 5000); }); };
   addEventListener('pointerdown', e => { if (!termPop.contains(e.target) && e.target !== termB) termPop.classList.remove('on'); });
   /* 🔍 Find (Cory's Jam b13006bc, 13 Dec 2026): "which one of my windows is about the QA automation testing failure I just ran?"
@@ -1286,6 +1314,52 @@
       if (r.height) { sm.style.top = (r.bottom + 8) + 'px'; sm.style.right = (innerWidth - r.right) + 'px'; }
       const q = sm.getBoundingClientRect(); if (q.height) { smp.style.top = (q.bottom + 8) + 'px'; smp.style.right = (innerWidth - q.right) + 'px'; } };
     smPoll(); setInterval(smPoll, 30000); setInterval(() => { if (SM.data && smSig() !== SM.sig) smPaint(); }, 1500);      // yellow as soon as the agent chat is sent, red again if it is closed empty
+    /* ⬆️ Claude Code update (Cory's Jam 78ea0e2f, 23 Dec 2026): "If update available, run brew upgrade claude-code: I want to see a button
+       here that indicates that that's available and to do it right away." ccupdate.py looks hourly; the button shows only while a newer
+       version is out (green, glowing). One click runs brew upgrade in the background; open chats keep their version, new chats get the new one. */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-up { position:fixed; z-index:9; border:1px solid #5dff9a; background:#0f7a3cdd; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 16px 1px #2dff7a, 0 0 34px 4px #2dff7a55, inset 0 0 10px #c6ffd988; animation:tkUpGlow 1.6s ease-in-out infinite; transition:background .15s; }
+      .tk-up:hover { background:#16a352; animation-play-state:paused; }
+      .tk-up.busy { cursor:progress; animation:none; background:#120d2acc; border-color:#5dff9a99; box-shadow:0 0 12px -4px #2dff7a; }
+      .tk-up.done { animation:none; background:#120d2acc; border-color:#5dff9a99; box-shadow:0 0 12px -4px #2dff7a; }
+      .tk-up.err { animation:none; background:#8a1020dd; border-color:#ff4d5e; box-shadow:0 0 14px -2px #ff2d45; }
+      @keyframes tkUpGlow { 0%,100% { box-shadow:0 0 12px 1px #2dff7a, 0 0 26px 3px #2dff7a44 } 50% { box-shadow:0 0 24px 6px #2dff7a, 0 0 54px 12px #2dff7a88 } }
+      .tk-up[hidden], body.wb .tk-up, body.beside .tk-up, body.leaving .tk-up { display:none !important; }
+    </style>`);
+    const up = document.createElement('button'); up.type = 'button'; up.className = 'tk-up'; up.hidden = true; document.body.append(up);
+    const UP = { d: null, t: 0 };
+    const upShow = () => { const d = UP.d; if (!d) return false; return d.updating || d.available || !!d.error || (d.updated_at && Date.now() / 1000 - d.updated_at < 600); };
+    const upPaint = () => { const d = UP.d || {};
+      up.classList.toggle('busy', !!d.updating); up.classList.toggle('err', !d.updating && !!d.error); up.classList.toggle('done', !d.updating && !d.error && !d.available);
+      up.textContent = d.updating ? '⏳ Updating Claude Code…' : d.error ? '⚠️ Claude Code update failed · retry' : d.available ? `⬆️ Update Claude Code · ${d.latest}` : `✓ Claude Code ${d.updated || d.installed} installed`;
+      up.title = d.updating ? 'Running brew upgrade --cask claude-code' : d.error ? 'brew said: ' + d.error + '\nClick to try again.' : d.available ? `You have ${d.installed}. Click to run brew upgrade --cask claude-code now.` : 'Updated. New chats use the new version; open chats keep theirs until restarted.'; };
+    async function upPoll() { try { const r = await fetch('/api/ccupdate'); if (r.ok) UP.d = await r.json(); } catch (e) {} upPaint(); place4();
+      clearTimeout(UP.t); UP.t = setTimeout(upPoll, UP.d && UP.d.updating ? 3000 : 60000); }
+    up.addEventListener('click', async e => { e.stopPropagation(); const d = UP.d; if (!d || d.updating || (!d.available && !d.error)) return; if (UI.sfx) UI.sfx('click');
+      d.updating = true; d.error = ''; upPaint(); await smPost('/api/ccupdate/run'); setTimeout(upPoll, 1500); });
+    function place4() { const a = [sm, hgc].find(b => !b.hidden && b.getBoundingClientRect().height); up.hidden = !a || !upShow();
+      if (!up.hidden) { const r = a.getBoundingClientRect(); up.style.top = (r.bottom + 8) + 'px'; up.style.right = (innerWidth - r.right) + 'px'; } }
+    upPoll();
+    /* ⌛ Claude tabs in Chrome (Cory's Jam c152dd5e, 23 Dec 2026): "if they are done close them ... or do something that I know they're
+       still unsolved or still being worked on". chrometabs.py closes a "✅Claude" group's tab 10 min after it finished; this chip shows the
+       "⌛Claude" ones still working (cloud and claude.ai sessions too). Click = bring the next one forward in Chrome. */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-cg { position:fixed; z-index:9; border:1px solid #ffd36b; background:#5a3d00dd; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 12px -2px #ffb300; }
+      .tk-cg:hover { background:#7a5400; }
+      .tk-cg[hidden], body.wb .tk-cg, body.beside .tk-cg, body.leaving .tk-cg { display:none !important; }
+    </style>`);
+    const cg = document.createElement('button'); cg.type = 'button'; cg.className = 'tk-cg'; cg.hidden = true; document.body.append(cg);
+    const CG = { d: null, i: 0 };
+    const cgAge = s => { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 1 ? 'just now' : m < 60 ? m + ' min' : Math.round(m / 6) / 10 + ' h'; };
+    const cgPaint = () => { const w = (CG.d && CG.d.working) || [], d = (CG.d && CG.d.done) || [];
+      cg.textContent = `⌛ ${w.length} Claude tab${w.length === 1 ? '' : 's'} still working` + (d.length ? ` · ✅ ${d.length} closing soon` : '');
+      cg.title = w.map(t => `⌛ ${t.title || t.url} · working, seen ${cgAge(t.since)}`).concat(d.map(t => `✅ ${t.title || t.url} · done, ` + (t.closes_in == null ? 'kept open (you are on it)' : `closes in ${Math.ceil(t.closes_in / 60)} min`))).join('\n') + (w.length ? '\nClick to see the working one in Chrome.' : ''); };
+    async function cgPoll() { try { const r = await fetch('/api/chromegroups'); if (r.ok) CG.d = await r.json(); } catch (e) {} cgPaint(); place5(); }
+    cg.addEventListener('click', async e => { e.stopPropagation(); const w = (CG.d && CG.d.working) || []; if (!w.length) return; if (UI.sfx) UI.sfx('click');
+      const t = w[CG.i++ % w.length]; await smPost('/api/chromegroups/show', { tab: t.tab }); });
+    function place5() { const a = [up, sm, hgc].find(b => !b.hidden && b.getBoundingClientRect().height); cg.hidden = !a || !(CG.d && CG.d.working && CG.d.working.length);
+      if (!cg.hidden) { const r = a.getBoundingClientRect(); cg.style.top = (r.bottom + 8) + 'px'; cg.style.right = (innerWidth - r.right) + 'px'; } }
+    cgPoll(); setInterval(cgPoll, 20000);
     /* 📱 Phone app tests (Cory, 23 Dec 2026): "a button ... for automation testing for iPhone ... if it's going it's going, and have an ETA of
        how long it has left when I click on it and how many bugs are found, and another one to add tests". Under the right-hand stack.
        iostest.py runs the suite on the plugged-in phone; the pill pulses blue while it runs (files done / ETA), red when tests failed.
@@ -1372,7 +1446,7 @@
       if (!io.hidden) { const r = a.getBoundingClientRect(); io.style.top = (r.bottom + 8) + 'px'; io.style.right = (innerWidth - r.right) + 'px';
         const q = io.getBoundingClientRect(); iop.style.top = Math.min(q.bottom + 8, innerHeight - 120) + 'px'; iop.style.right = (innerWidth - q.right) + 'px'; } }
     ioPoll();
-    paint(); place(); place2(); place3(); place6(); addEventListener('resize', () => { place(); place2(); place3(); place6(); }); setInterval(() => { place(); place2(); place3(); place6(); }, 1000);
+    paint(); place(); place2(); place3(); place4(); place5(); place6(); addEventListener('resize', () => { place(); place2(); place3(); place4(); place5(); place6(); }); setInterval(() => { place(); place2(); place3(); place4(); place5(); place6(); }, 1000);
   })();
   requestAnimationFrame(frame);
   pollTerms();
