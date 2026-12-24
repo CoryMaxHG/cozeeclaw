@@ -19,6 +19,7 @@ import jamclick       # 🔴 Jam button (Cory's Jam a95be5b0): raise Chrome and 
 import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes file + the chat that fills it from meeting videos
 import chrometabs    # Claude's Chrome tabs close once their Claude is gone or idle (Cory's Jam 3524a682)
 import mentions      # 💬 Slack tags waiting on a reply (Cory's Jam 520a78d7): red bouncing button under 🖥️ HeyGen Computer
+import iostest       # 📱 Phone app tests button (Cory, 23 Dec 2026): run the iPhone suite, live progress, ETA, possible bugs
 import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -1399,6 +1400,14 @@ def api(h, method, path, body):
         mentions.check_soon(0); return 200, {'ok': True}
     if method == 'POST' and u.path == '/api/mentions/agent': # an agent chat took this tag (chat id) or let it go (no chat)
         mentions.set_agent(str(body.get('ts', '')), body.get('chat')); return 200, {'ok': True}
+    if u.path == '/api/iostest':                             # 📱 phone tests: running? progress, ETA, results (iostest.py)
+        return 200, iostest.status()
+    if method == 'POST' and u.path == '/api/iostest/run':    # start a run (all, or one area folder)
+        return 200, iostest.start(str(body.get('area') or ''), str(body.get('tags') or ''))
+    if method == 'POST' and u.path == '/api/iostest/stop':
+        return 200, iostest.stop()
+    if method == 'POST' and u.path == '/api/iostest/open':   # open the run folder or one failure screenshot
+        return 200, {'ok': iostest.open_path(str(body.get('what') or ''), str(body.get('name') or ''))}
     if u.path == '/api/terms':                               # Cory's Terminal to-dos (Tokyo world, 10 Dec 2026): every open Terminal window, see terminals.py
         return 200, {'windows': terminals.listing()}
     if u.path == '/api/meetnotes':                           # 📝 Meeting notes pane (Cory's Jam 3e52e77e, 15 Dec 2026): GET one date's sections, POST saves one section

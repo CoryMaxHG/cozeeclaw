@@ -1286,7 +1286,93 @@
       if (r.height) { sm.style.top = (r.bottom + 8) + 'px'; sm.style.right = (innerWidth - r.right) + 'px'; }
       const q = sm.getBoundingClientRect(); if (q.height) { smp.style.top = (q.bottom + 8) + 'px'; smp.style.right = (innerWidth - q.right) + 'px'; } };
     smPoll(); setInterval(smPoll, 30000); setInterval(() => { if (SM.data && smSig() !== SM.sig) smPaint(); }, 1500);      // yellow as soon as the agent chat is sent, red again if it is closed empty
-    paint(); place(); place2(); place3(); addEventListener('resize', () => { place(); place2(); place3(); }); setInterval(() => { place(); place2(); place3(); }, 1000);
+    /* 📱 Phone app tests (Cory, 23 Dec 2026): "a button ... for automation testing for iPhone ... if it's going it's going, and have an ETA of
+       how long it has left when I click on it and how many bugs are found, and another one to add tests". Under the right-hand stack.
+       iostest.py runs the suite on the plugged-in phone; the pill pulses blue while it runs (files done / ETA), red when tests failed.
+       Failing tests are "possible bugs": 🔍 opens a chat that checks product bug vs test drift. ➕ Add a test opens a chat to write one. */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-io { position:fixed; z-index:9; border:1px solid #8fb4ff99; background:#120d2acc; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 16px -4px #8fb4ff, inset 0 0 12px -6px #8fb4ff; transition:background .15s; }
+      .tk-io:hover { background:#8fb4ff33; }
+      .tk-io.run { border-color:#5ab0ff; background:#0f3d7add; animation:tkIoGlow 1.6s ease-in-out infinite; }
+      .tk-io.bad { border-color:#ff4d5e; background:#8a1020dd; box-shadow:0 0 16px -2px #ff2d45; }
+      .tk-io.good { border-color:#5dff9a99; box-shadow:0 0 14px -4px #2dff7a; }
+      @keyframes tkIoGlow { 0%,100% { box-shadow:0 0 12px 1px #2d8bff, 0 0 26px 3px #2d8bff44 } 50% { box-shadow:0 0 22px 5px #2d8bff, 0 0 48px 10px #2d8bff88 } }
+      .tk-io[hidden], body.wb .tk-io, body.beside .tk-io, body.leaving .tk-io { display:none !important; }
+      .tk-iop { position:fixed; z-index:30; width:min(460px, 92vw); max-height:min(74vh, 700px); overflow:auto; background:#0e1430f2; color:#fff; border:1px solid #5ab0ff88; border-radius:18px; padding:14px; box-shadow:0 18px 50px -10px #000c, 0 0 24px -8px #2d8bff; backdrop-filter:blur(14px); font:500 13px/1.4 var(--body, system-ui); }
+      .tk-iop[hidden], body.wb .tk-iop, body.beside .tk-iop { display:none !important; }
+      .tk-iop h4 { margin:0 0 4px; font:800 15px/1.2 var(--body, system-ui); display:flex; align-items:center; gap:8px; } .tk-iop h4 span { flex:1; }
+      .tk-iop .sub { opacity:.7; font-size:12px; margin-bottom:10px; }
+      .tk-iop .big { font:800 22px/1.15 var(--body, system-ui); margin:6px 0 2px; } .tk-iop .big small { font-size:13px; opacity:.7; font-weight:700; }
+      .tk-iop .bar { height:8px; border-radius:99px; background:#ffffff1a; overflow:hidden; margin:8px 0 6px; } .tk-iop .bar i { display:block; height:100%; background:linear-gradient(90deg, #2d8bff, #7fd8ff); border-radius:99px; transition:width .6s; }
+      .tk-iop .cnt { display:flex; gap:12px; margin:8px 0 4px; font-weight:800; } .tk-iop .cnt .f { color:#ff8090; } .tk-iop .cnt .p { color:#7dffb3; } .tk-iop .cnt .s { opacity:.6; }
+      .tk-iop .row { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+      .tk-iop button { border:1px solid #ffffff40; background:#ffffff14; color:#fff; font:700 12px/1 var(--body, system-ui); padding:8px 11px; border-radius:999px; cursor:pointer; }
+      .tk-iop button:hover { background:#ffffff30; } .tk-iop button.go { background:#2d8bff; border-color:#2d8bff; } .tk-iop button.go:hover { background:#4f9eff; }
+      .tk-iop button.stop { background:#d3122b; border-color:#d3122b; } .tk-iop button:disabled { opacity:.45; cursor:default; }
+      .tk-iop .x { margin:0; padding:5px 9px; }
+      .tk-iop h5 { margin:14px 0 4px; font:800 12px/1 var(--body, system-ui); letter-spacing:.06em; text-transform:uppercase; opacity:.75; }
+      .tk-iop .it { background:#ff2d4514; border:1px solid #ff4d5e55; border-radius:12px; padding:9px 10px; margin-top:7px; }
+      .tk-iop .it b { display:block; word-break:break-word; } .tk-iop .it small { display:block; opacity:.6; margin:2px 0 7px; }
+      .tk-iop .err { background:#ff2d4522; border:1px solid #ff4d5e88; border-radius:10px; padding:8px 10px; margin-top:8px; }
+      .tk-iop select { background:#ffffff14; color:#fff; border:1px solid #ffffff40; border-radius:999px; font:700 12px/1 var(--body, system-ui); padding:7px 9px; }
+      .tk-iop select option { color:#000; }
+    </style>`);
+    const io = document.createElement('button'); io.type = 'button'; io.className = 'tk-io'; io.hidden = true;
+    const iop = document.createElement('div'); iop.className = 'tk-iop'; iop.hidden = true; iop.setAttribute('role', 'dialog'); iop.setAttribute('aria-label', 'Phone app tests');
+    document.body.append(io, iop);
+    const IO = { d: null, t: 0, msg: '' };
+    const ioDur = s => { s = Math.max(0, Math.round(+s || 0)); if (s < 60) return s + ' s'; const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+    const ioCount = r => { const t = (r && r.tests) || []; return { p: t.filter(x => x.result === 'passed').length, f: t.filter(x => x.result === 'failed'), s: t.filter(x => x.result === 'skipped').length }; };
+    const ioDone = r => ((r && r.files) || []).filter(x => x.end).length;
+    const ioLabel = () => (IO.d && IO.d.label) || 'iPhone app';
+    const ioPaint = () => { const d = IO.d || {}, r = d.run || {}, c = ioCount(r), n = (r.plan || []).length;
+      io.classList.toggle('run', !!r.running); io.classList.toggle('bad', !r.running && c.f.length > 0); io.classList.toggle('good', !r.running && !!r.ended && !c.f.length && c.p > 0);
+      io.textContent = r.running ? `📱 Testing ${ioDone(r)}/${n} · ~${ioDur(r.eta)} left` + (c.f.length ? ` · 🐞 ${c.f.length}` : '')
+        : r.ended && c.f.length ? `📱 ${ioLabel()} tests · 🐞 ${c.f.length} failing` : r.ended && c.p ? `📱 ${ioLabel()} tests · ✓ ${c.p} passed` : `📱 ${ioLabel()} tests`;
+      io.title = r.running ? 'Tests are running on the phone. Click for progress, ETA and failures.' : 'Run the automation tests on the plugged-in iPhone, or add a test';
+      if (!iop.hidden) ioRender(); };
+    function ioRender() { const d = IO.d || {}, r = d.run || {}, c = ioCount(r), n = (r.plan || []).length, done = ioDone(r), cur = (r.files || []).find(x => !x.end);
+      const pct = n ? Math.round(done / n * 100) : 0, areas = d.areas || [];
+      const head = `<h4><span>📱 ${esc(ioLabel())} tests</span><button type="button" class="x" data-ioclose title="Close">✕</button></h4>`;
+      const state = r.running
+        ? `<div class="sub">Running on ${esc(r.device || 'the iPhone')}${r.area ? ' · only ' + esc(r.area) : ' · whole suite'} · started ${ioDur(r.elapsed)} ago</div>
+           <div class="big">~${ioDur(r.eta)} <small>left · ${done} of ${n} files done</small></div><div class="bar"><i style="width:${pct}%"></i></div>
+           <div class="sub">${cur ? 'Now: ' + esc(cur.spec) : 'Starting the phone…'}</div>`
+        : r.ended ? `<div class="sub">Last run ${ioDur(Date.now() / 1000 - r.ended)} ago${r.area ? ' · ' + esc(r.area) : ' · whole suite'} · took ${ioDur(r.ended - r.started)}${r.stopped ? ' · stopped' : ''}</div>`
+        : `<div class="sub">No run yet. Plug in the iPhone (unlocked), then run.</div>`;
+      const cnt = (r.running || r.ended) ? `<div class="cnt"><span class="f">🐞 ${c.f.length} possible bug${c.f.length === 1 ? '' : 's'}</span><span class="p">✓ ${c.p} passed</span><span class="s">⏭ ${c.s} skipped</span></div>` : '';
+      const note = (IO.msg || r.note) ? `<div class="err">${esc(IO.msg || r.note)}</div>` : '';
+      const ctl = r.running ? `<div class="row"><button type="button" class="stop" data-iostop>⏹ Stop</button><button type="button" data-iodir>📂 Results folder</button></div>`
+        : `<div class="row"><button type="button" class="go" data-iorun>▶ Run all tests</button><select data-ioarea aria-label="Run one area"><option value="">…or one area</option>${areas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select>${r.dir ? '<button type="button" data-iodir>📂 Results</button>' : ''}</div>`;
+      const add = `<div class="row"><button type="button" data-ioadd title="New chat that writes a new test for this suite">➕ Add a test</button>${c.f.length && !r.running ? '<button type="button" data-ioall title="New chat that checks every failure: real bug or test to fix">🔍 Check all failures</button>' : ''}</div>`;
+      const fails = c.f.length ? `<h5>Failing · product bug or test to fix?</h5>` + c.f.map((t, i) => `<div class="it"><b>${esc(t.name)}</b><small>${esc(t.spec)}</small><button type="button" class="go" data-iochk="${i}">🔍 Check it</button>${t.shot ? `<button type="button" data-ioshot="${esc(t.shot)}">🖼 Screenshot</button>` : ''}</div>`).join('') : '';
+      iop.innerHTML = head + state + cnt + note + ctl + add + fails; }
+    async function ioPoll() { try { const r = await fetch('/api/iostest'); if (r.ok) IO.d = await r.json(); } catch (e) {} ioPaint(); place6();
+      clearTimeout(IO.t); IO.t = setTimeout(ioPoll, IO.d && IO.d.run && IO.d.run.running ? 3000 : 30000); }
+    const ioChat = (title, text) => { const ch = plainChat({ title, short: 'iPhone tests' });
+      setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !ch) return; i.value = text;
+        i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+    io.addEventListener('click', e => { e.stopPropagation(); if (UI.sfx) UI.sfx('click'); iop.hidden = !iop.hidden; if (!iop.hidden) { IO.msg = ''; ioRender(); place6(); ioPoll(); } });
+    iop.addEventListener('change', e => e.stopPropagation());
+    iop.addEventListener('click', async e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; const d = IO.d || {}, r = d.run || {}, suite = d.suite || 'the suite';
+      if (b.dataset.ioclose !== undefined) { iop.hidden = true; return; }
+      if (b.dataset.iorun !== undefined) { const sel = iop.querySelector('[data-ioarea]'), area = sel ? sel.value : ''; b.disabled = true; b.textContent = '⏳ Starting…';
+        const x = await fetch('/api/iostest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area }) }).then(y => y.json()).catch(() => ({ ok: false, error: 'Cozeeclaw helper did not answer' }));
+        IO.msg = x.ok ? '' : (x.error || 'Could not start'); return ioPoll(); }
+      if (b.dataset.iostop !== undefined) { b.disabled = true; b.textContent = '⏳ Stopping…'; await smPost('/api/iostest/stop'); return setTimeout(ioPoll, 1500); }
+      if (b.dataset.iodir !== undefined) return smPost('/api/iostest/open', { what: 'dir' });
+      if (b.dataset.ioshot) return smPost('/api/iostest/open', { what: 'shot', name: b.dataset.ioshot });
+      if (b.dataset.ioadd !== undefined) { iop.hidden = true; return ioChat('Add an iPhone test', `Add a new automation test to the ${ioLabel()} suite at ${suite} (WebdriverIO + Appium on the real iPhone). Read its README and a similar spec first, follow the same style and tags, run only the new spec on the phone until it passes, and tell me what it covers. The test I want: `); }
+      const one = b.dataset.iochk, fl = ioCount(r).f;
+      if (one !== undefined || b.dataset.ioall !== undefined) { const list = one !== undefined ? [fl[+one]] : fl; iop.hidden = true;
+        ioChat(one !== undefined ? 'iPhone fail: ' + list[0].name.slice(0, 40) : 'iPhone failures', `These ${ioLabel()} iPhone tests failed in the run at ${r.dir || '(run folder)'} (log: run.log, failure screenshots FAIL-*.png there). Suite: ${suite}.\n` + list.map(t => `- ${t.spec} › ${t.name}`).join('\n') + `\nFor each one, find out if it is a real product bug or the test needs fixing (look at the screenshot and log, re-run just that spec on the phone). Fix tests that drifted. For real bugs, show me the proof and repro steps; do not file anything without asking me.`); } });
+    addEventListener('keydown', e => { if (!iop.hidden && e.key === 'Escape') iop.hidden = true; });
+    document.addEventListener('click', e => { if (!iop.hidden && !iop.contains(e.target) && e.target !== io) iop.hidden = true; });
+    function place6() { const a = ['.tk-cg', '.tk-up', '.tk-sm', '.tk-hgc'].map(q => document.querySelector(q)).find(b => b && !b.hidden && b.getBoundingClientRect().height); io.hidden = !a || !(IO.d && IO.d.configured); if (io.hidden) iop.hidden = true;
+      if (!io.hidden) { const r = a.getBoundingClientRect(); io.style.top = (r.bottom + 8) + 'px'; io.style.right = (innerWidth - r.right) + 'px';
+        const q = io.getBoundingClientRect(); iop.style.top = Math.min(q.bottom + 8, innerHeight - 120) + 'px'; iop.style.right = (innerWidth - q.right) + 'px'; } }
+    ioPoll();
+    paint(); place(); place2(); place3(); place6(); addEventListener('resize', () => { place(); place2(); place3(); place6(); }); setInterval(() => { place(); place2(); place3(); place6(); }, 1000);
   })();
   requestAnimationFrame(frame);
   pollTerms();
