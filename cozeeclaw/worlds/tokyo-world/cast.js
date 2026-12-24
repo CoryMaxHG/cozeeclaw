@@ -154,7 +154,34 @@ window.ANIME_CAST = (function () {
       C('Misty', 'ponytail', '#ff8a2a', '#3a8ad8', 'shirt', '#ffd23a', '#d83a3a', [], 'grin', '#5ad0ff'),
       C('Brock', 'spiky', '#5a3a2a', '#2a2a3a', 'flak', '#3a7a3a', '#ff8a2a', [], 'smile', '#ffd23e', { skin: '#d8a07a', pants: '#8a6a4a' }),      // green vest over an orange shirt, brown trousers
     ],
+    'Samurai Champloo': [      // Cory's Jam e00b24b1 (24 Dec 2026): the three travellers, and Fuu's flying squirrel Momo
+      C('Mugen', 'messy', '#1e1e26', '#5a3a2a', 'robe', '#c8282e', '#1e1e26', ['sword'], 'grin', '#ff5a3a', { skin: '#d8a07a', belt: '#f0c24e' }),
+      C('Jin', 'ponytail', '#1e1e26', '#3a3a4a', 'robe', '#2f3f78', '#c8c4b8', ['sword'], 'pout', '#5a8aff', { belt: '#e8e2d2' }),
+      C('Fuu', 'odango', '#5a3a2a', '#8a5a2a', 'robe', '#ff8ab0', '#f0c24e', [], 'smile', '#ff8ad8', { girl: true, belt: '#f0c24e' }),
+    ],
   };
+  /* animal sidekicks (same Jam: "you can add animals too… to all the other animes, like Momo"): a pet can be picked like anyone else from its anime.
+     An anime with no cast list yet gets one: its main character from characters.js, then the pets. */
+  const B = (name, beast, c1, c2, more) => Object.assign({ name, beast, c1, c2, eyes: '#2a1a14', extras: [], face: 'smile', aura: '#ffd23e', outfit: 'beast' }, more || {});
+  const PETS = {
+    'Samurai Champloo': [B('Momo', 'squirrel', '#c8a07a', '#f6ead8', { fly: true, aura: '#ffb07a' })],
+    'Naruto': [B('Akamaru', 'dog', '#f6f2ea', '#fffaf2', { mark: '#e0a08a', aura: '#cfe0ff' }), B('Pakkun', 'dog', '#c8a07a', '#e8d8b8', { extras: ['collar'], collar: '#3a5aa8', aura: '#ffd23e' })],
+    'Dragon Ball': [B('Puar', 'cat', '#7ab0f0', '#d8ecff', { fly: true, aura: '#9ad0ff' }), B('Oolong', 'pig', '#f6b8c8', '#ffd8e0', { aura: '#ff9ab8' })],
+    'Fairy Tail': [B('Happy', 'cat', '#6ab4f0', '#f6f6fa', { extras: ['wings'], fly: true, aura: '#9ad0ff' })],
+    'Pokémon': [B('Pikachu', 'pika', '#ffd83a', '#ffe88a', { aura: '#fff07a' })],
+    'Demon Slayer': [B("Kasugai Crow", 'bird', '#2a2a36', '#3a3a4a', { fly: true, eyes: '#f0b030', aura: '#8a8aa8' })],
+    'Black Clover': [B('Nero', 'bird', '#1e1e26', '#3a3a4a', { fly: true, eyes: '#d0202a', aura: '#8a5aff' })],
+    'Chainsaw Man': [B('Pochita', 'dog', '#ff8a3a', '#ffd0a8', { aura: '#ff7a3a' })],
+    'Cowboy Bebop': [B('Ein', 'corgi', '#e8a85a', '#fbf2e2', { aura: '#ffd23e' })],
+    'Spy x Family': [B('Bond', 'dog', '#f6f6fa', '#ffffff', { mark: '#2a2a36', aura: '#cfe0ff' })],
+    'Sailor Moon': [B('Luna', 'cat', '#2a2a3a', '#3a3a50', { extras: ['crescent'], eyes: '#c83a8a', aura: '#ff8ad8' }), B('Artemis', 'cat', '#f6f6fa', '#ffffff', { extras: ['crescent'], eyes: '#3a6ad8', aura: '#cfe0ff' })],
+    'Inuyasha': [B('Kirara', 'cat', '#f2e2c0', '#fbf4e4', { mark: '#d0202a', fly: true, aura: '#ff9a5a' })],
+    'Re:Zero': [B('Puck', 'cat', '#b8bcc8', '#eef0f6', { fly: true, eyes: '#3a2a20', aura: '#bfe8ff' })],
+    'KonoSuba': [B('Chomusuke', 'cat', '#2a2a36', '#3a3a4a', { mark: '#e0303e', eyes: '#d0202a', aura: '#ff5a5a' })],
+    'One Piece': [B('Karoo', 'bird', '#f2e2a8', '#fbf4d8', { eyes: '#2a1a14', aura: '#ffd23e' })],
+  };
+  const A = window.ANIME;
+  Object.keys(PETS).forEach(a => { if (!cast[a]) { const main = A && A.fromAnime(a); cast[a] = main && main.anime === a ? [Object.assign(main, { key: undefined })] : []; } cast[a].push(...PETS[a]); });
   Object.keys(cast).forEach(a => cast[a].forEach(s => { s.anime = a; }));
   return cast;
 })();

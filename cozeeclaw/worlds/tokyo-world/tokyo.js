@@ -1161,14 +1161,35 @@
       <footer><button type="button" class="tk-reset" data-reset>${SIX ? 'Reset to my six' : 'Reset to the first six'}</button><button type="button" class="tk-six" data-six>⭐ Pick my default six</button></footer></div>`; }
   /* pick who from the anime (Cory, 10 Dec 2026): typing an anime fills the dropdown with its characters (cast.js), each in their fighting or sport outfit, with a preview */
   let picks = [];
-  const castFor = v => { const sp = A.fromAnime(v); if (!sp) return []; const list = (window.ANIME_CAST || {})[sp.anime]; return list && list.length ? list.map(clone) : [sp]; };
+  /* an anime we don't know (Cory's Jam e00b24b1: "samurai champloo… I don't even see the characters"): look up its real cast on AniList
+     (main characters first, then the best-loved supporting ones), give each a look of its own, and keep the list so it works offline next time */
+  const AL_KEY = 'tokyo-anilist-cast', AL = load(AL_KEY, {}), AL_Q = 'query($s:String){Media(search:$s,type:ANIME,sort:SEARCH_MATCH){title{english romaji} characters(perPage:12,sort:[ROLE,FAVOURITES_DESC]){edges{role node{name{first full} gender}}}}}';
+  const alNorm = v => String(v || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+  let alTimer = 0, alBusy = '';
+  function alCast(v) { const k = alNorm(v); if (!k) return null; const hit = AL[k]; if (hit && hit.list && hit.list.length) return hit.list.map(clone);
+    if (hit && hit.none && Date.now() - hit.t < 864e5) return false;      // AniList had nothing for it today: keep the stand-in
+    clearTimeout(alTimer); alTimer = setTimeout(() => alFetch(v, k), 450); return null; }
+  async function alFetch(v, k) { if (alBusy === k) return; alBusy = k; let list = [];
+    try { const d = await artGql(AL_Q, String(v).trim()), m = d && d.Media;
+      if (m) { const anime = (m.title && (m.title.english || m.title.romaji) || v).trim(), seen = new Set();
+        ((m.characters && m.characters.edges) || []).filter(e => e && e.node && e.role !== 'BACKGROUND').slice(0, 10).forEach(e => { const n = e.node.name || {}; let name = (n.first || n.full || '').trim(); if (!name) return; if (seen.has(name)) name = (n.full || name).trim(); if (seen.has(name)) return; seen.add(name);
+          list.push(A.lookOf(name, anime, e.node.gender === 'Female' ? true : e.node.gender === 'Male' ? false : undefined)); }); } }
+    catch (e) { alBusy = ''; if (/anilist 404/.test(e.message)) { AL[k] = { none: 1, t: Date.now() }; save(AL_KEY, AL); return updPick(); } const m = dlg.querySelector('#tkmsg'); if (m && alNorm(dlg.querySelector('#tkanime') && dlg.querySelector('#tkanime').value) === k) m.textContent = 'Couldn’t reach AniList to look up the characters. Check the internet and type it again.'; return; }
+    alBusy = ''; AL[k] = list.length ? { list, t: Date.now() } : { none: 1, t: Date.now() }; save(AL_KEY, AL);
+    const inp = dlg.querySelector('#tkanime'); if (!dlg.hidden && inp && alNorm(inp.value) === k) updPick(); }
+  const castFor = v => { const sp = A.fromAnime(v); if (!sp) return []; const list = (window.ANIME_CAST || {})[sp.anime]; if (list && list.length) return list.map(clone);
+    if (A.isKnown(v)) return [sp]; const real = alCast(v); return real || [real === false ? sp : Object.assign(sp, { pending: true })]; };
   function showPick() { const sel = dlg.querySelector('#tkwho'), pv = dlg.querySelector('#tkprev'); if (!sel || !pv) return; const p = picks[+sel.value || 0];
-    pv.innerHTML = p ? `${A.svg(p, 96, 'stand')}<div><b>${esc(p.name)}</b><small>${esc(p.anime)} · ${esc(p.img ? 'Painted original' : A.OUTFITS[p.outfit] || p.outfit)}</small>${picks.length > 1 ? `<small>${picks.length} characters to pick from</small>` : ''}</div>` : ''; }
+    pv.innerHTML = p ? `${A.svg(p, 96, 'stand')}<div><b>${esc(p.name)}</b><small>${esc(p.anime)} · ${esc(p.img ? 'Painted original' : p.beast ? (A.BEASTS[p.beast] || 'Animal') + ' sidekick' : A.OUTFITS[p.outfit] || p.outfit)}</small>${picks.length > 1 ? `<small>${picks.length} characters to pick from</small>` : ''}</div>` : ''; }
   function updPick() { const v = dlg.querySelector('#tkanime').value.trim(), sel = dlg.querySelector('#tkwho'); const was = sel.selectedOptions[0] && sel.selectedOptions[0].textContent;
     picks = v.length >= 2 ? castFor(v) : []; const on = p => six ? isUsagi(p) || six.some(r => sixId(r) === sixId(p)) : roster.some(r => r.name === p.name && r.anime === p.anime), why = p => !six ? ' · on the street' : isUsagi(p) ? ' · always out' : ' · in your six';
     sel.innerHTML = picks.map((p, i) => `<option value="${i}"${on(p) ? ' disabled' : ''}>${esc(p.name)}${on(p) ? why(p) : ''}</option>`).join(''); sel.hidden = !picks.length;
     const keep = picks.findIndex(p => p.name === was && !on(p)), free = picks.findIndex(p => !on(p)); if (keep >= 0) sel.value = String(keep); else if (free >= 0) sel.value = String(free);
-    const m = dlg.querySelector('#tkmsg'); if (m && picks.length && free < 0) m.innerHTML = `Everyone from <b>${esc(picks[0].anime)}</b> is already ${six ? 'in your six' : 'on the street'}. Try another anime.`; showPick(); }
+    const m = dlg.querySelector('#tkmsg'), wait = picks.length === 1 && picks[0].pending;
+    if (m && m.dataset.pick) { m.innerHTML = ''; m.dataset.pick = ''; }      // never leave an old anime's message under a new one (Jam e00b24b1: "Everyone from Rurouni Kenshin…" under Samurai Champloo)
+    if (m && wait) { m.innerHTML = `Looking up the characters from <b>${esc(v)}</b>…`; m.dataset.pick = '1'; }
+    if (m && picks.length && free < 0 && !wait) m.dataset.pick = '1';
+    if (m && picks.length && free < 0 && !wait) m.innerHTML = `Everyone from <b>${esc(picks[0].anime)}</b> is already ${six ? 'in your six' : 'on the street'}. Try another anime.`; showPick(); }
   dlg.addEventListener('input', e => { if (e.target.id === 'tkanime') updPick(); });
   dlg.addEventListener('change', e => { if (e.target.id === 'tkwho') showPick(); });
   const openDlg = () => { six = null; renderDlg(); dlg.hidden = false; setTimeout(() => { const n = dlg.querySelector('#tkanime'); if (n) n.focus(); }, 30); };
@@ -1176,6 +1197,7 @@
   add.onclick = openDlg;
   dlg.addEventListener('submit', e => { e.preventDefault(); const v = dlg.querySelector('#tkanime').value.trim(); if (!v) return;
     const sel = dlg.querySelector('#tkwho'); if (!picks.length) updPick(); const spec = picks.length ? clone(picks[+sel.value || 0]) : A.fromAnime(v); if (!spec) return; delete spec.key;
+    if (spec.pending) { const m = dlg.querySelector('#tkmsg'); if (m) { m.innerHTML = `Still looking up the characters from <b>${esc(v)}</b>… one second.`; m.dataset.pick = '1'; } return; }      // never add a stand-in named after the show
     if (six) { const say = m => { renderSix(m); openFocus(); };
       if (spec.img) return say('Painted originals can’t be in the six. Pick someone from an anime.');
       if (isUsagi(spec)) return say('Sailor Moon is always on the street, so she doesn’t need a spot.');

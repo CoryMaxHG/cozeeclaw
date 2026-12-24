@@ -234,7 +234,45 @@ window.ANIME = (function () {
   const GIRLS = new Set(['Sakura', 'Nami', 'Nobara', 'Nezuko', 'Uraraka', 'Rukia', 'Mikasa', 'Power', 'Erza', 'Cha Hae-in', 'Misty', 'Frieren', 'Usagi']);
   const isGirl = s => s.girl != null ? !!s.girl : GIRLS.has(s.name) && s.anime !== 'Wind Breaker';      // girls are drawn slimmer than the boys (Cory, 11 Dec 2026)
   const IMG = (n, f) => 'worlds/tokyo-world/sprites/' + n + '-' + (f === 'a' || f === 'b' ? f : 'stand') + '.png';      // painted image characters (Cory, 11 Dec 2026): original designs, keyed PNGs in sprites/
-  function svg(spec, size, frame) { if (spec && spec.img) { const w = size || 120, h = Math.round(w * 188 / 136); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -14 136 188" width="${w}" height="${h}"><image href="${IMG(spec.img, frame)}" x="-8" y="-14" width="136" height="188"/></svg>`; }
+  /* animal sidekicks (Cory's Jam e00b24b1, 24 Dec 2026: "you can add animals too… like Momo"): a small round chibi pet sitting at the feet line, same box as everyone else.
+     spec.beast = squirrel | dog | corgi | cat | pig | bird | pika; c1 = fur, c2 = belly + muzzle; extras: wings, collar, crescent; fly = floats. */
+  const BEASTS = { squirrel: 'Flying squirrel', dog: 'Dog', corgi: 'Corgi', cat: 'Cat', pig: 'Pig', bird: 'Bird', pika: 'Electric mouse' };
+  function beast(spec, size, frame) {
+    const s = Object.assign({ beast: 'dog', c1: '#c8a07a', c2: '#f6ead8', eyes: '#2a1a14', extras: [] }, spec), k = s.beast, ex = s.extras || [], ink = '#3a2214', st2 = (f, w) => `fill="${f}" stroke="${ink}" stroke-width="${w || 2.2}" stroke-linejoin="round"`;
+    const bob = frame === 'a' ? -2.5 : frame === 'b' ? 1.5 : POSES[frame] ? -10 : 0, wag = frame === 'a' ? 8 : frame === 'b' ? -8 : 0, hy = 104 + bob, by = 145 + bob, out = [];
+    if (k === 'squirrel') out.push(`<path ${st2(s.c1)} transform="rotate(${wag} 82 150)" d="M78 156 Q112 160 110 124 Q108 96 90 104 Q100 118 92 132 Q86 146 76 146 Z"/><path d="M96 112 Q103 124 96 138" fill="none" stroke="${shade(s.c1, -.25)}" stroke-width="2"/>`);
+    if (k === 'cat') out.push(`<path d="M80 158 Q108 154 104 128 Q102 118 96 120" fill="none" stroke="${ink}" stroke-width="9.6" stroke-linecap="round" transform="rotate(${wag} 80 158)"/><path d="M80 158 Q108 154 104 128 Q102 118 96 120" fill="none" stroke="${s.c1}" stroke-width="6" stroke-linecap="round" transform="rotate(${wag} 80 158)"/>`);
+    if (k === 'dog') out.push(`<path ${st2(s.c1)} transform="rotate(${wag} 80 152)" d="M78 152 Q98 140 100 122 Q104 134 84 160 Z"/>`);
+    if (k === 'pig') out.push(`<path d="M80 152 q10 -2 8 -8 q-2 -5 -6 -1 q-3 4 3 6" fill="none" stroke="${shade(s.c1, -.3)}" stroke-width="2.4" stroke-linecap="round"/>`);
+    if (k === 'bird') out.push(`<path ${st2(shade(s.c1, -.15))} d="M74 158 L98 166 L96 156 L102 152 Z"/>`);
+    if (k === 'pika') out.push(`<path ${st2('#ffd83a')} transform="rotate(${wag / 2} 80 150)" d="M78 154 L92 144 L86 140 L102 124 L96 120 L110 100 L84 126 L90 130 L74 146 Z"/><path fill="#8a5a2a" d="M78 154 L74 146 L80 148 Z"/>`);
+    if (ex.includes('wings')) { const f = frame === 'a' ? -14 : frame === 'b' ? 10 : 0; out.push([[34, -1], [86, 1]].map(([x, d]) => `<path ${st2('#fbfbff', 1.8)} transform="rotate(${f * d} ${x} 132)" d="M${x} 132 Q${x - d * 30} 104 ${x - d * 36} 124 Q${x - d * 26} 126 ${x - d * 30} 138 Q${x - d * 16} 136 ${x} 142 Z"/>`).join('')); }
+    if (k === 'squirrel') out.push(`<path ${st2(s.c1, 2)} d="M40 132 Q22 146 30 162 L46 156 Z M80 132 Q98 146 90 162 L74 156 Z"/>`);      // the gliding flaps between front and back paws
+    out.push(`<ellipse cx="60" cy="${by}" rx="${k === 'pig' ? 25 : 21}" ry="20" ${st2(s.c1)}/><ellipse cx="60" cy="${by + 4}" rx="12" ry="13" fill="${s.c2}" opacity=".95"/>`);
+    out.push(`<ellipse cx="49" cy="${by + 18}" rx="7" ry="4.4" ${st2(s.c1, 1.8)}/><ellipse cx="71" cy="${by + 18}" rx="7" ry="4.4" ${st2(s.c1, 1.8)}/>`);
+    if (ex.includes('collar')) out.push(`<path d="M44 ${by - 14} Q60 ${by - 6} 76 ${by - 14}" fill="none" stroke="${s.collar || '#d02a30'}" stroke-width="4.4" stroke-linecap="round"/><circle cx="60" cy="${by - 8}" r="3.4" fill="#f6cf56" stroke="${ink}" stroke-width="1.2"/>`);
+    const E = { cat: `M34 ${hy - 14} L32 ${hy - 40} L52 ${hy - 26} Z M86 ${hy - 14} L88 ${hy - 40} L68 ${hy - 26} Z`, corgi: `M34 ${hy - 12} L28 ${hy - 46} L54 ${hy - 26} Z M86 ${hy - 12} L92 ${hy - 46} L66 ${hy - 26} Z`, pig: `M38 ${hy - 18} L34 ${hy - 36} L52 ${hy - 26} Z M82 ${hy - 18} L86 ${hy - 36} L68 ${hy - 26} Z`,
+      squirrel: `M36 ${hy - 16} Q30 ${hy - 36} 46 ${hy - 28} Z M84 ${hy - 16} Q90 ${hy - 36} 74 ${hy - 28} Z`, pika: `M38 ${hy - 18} L22 ${hy - 56} L52 ${hy - 26} Z M82 ${hy - 18} L98 ${hy - 56} L68 ${hy - 26} Z` }[k];
+    if (E) out.push(`<path ${st2(s.c1)} d="${E}"/>`);
+    if (k === 'pika') out.push(`<path fill="#22222a" d="M22 ${hy - 56} L28 ${hy - 42} L31 ${hy - 46} Z M98 ${hy - 56} L92 ${hy - 42} L89 ${hy - 46} Z"/>`);
+    out.push(`<ellipse cx="60" cy="${hy}" rx="${k === 'bird' ? 24 : 28}" ry="${k === 'bird' ? 24 : 25}" ${st2(s.c1)}/>`);
+    if (k === 'dog') out.push(`<path ${st2(shade(s.c1, -.22))} d="M35 ${hy - 16} Q22 ${hy - 10} 26 ${hy + 12} Q34 ${hy + 10} 38 ${hy - 4} Z M85 ${hy - 16} Q98 ${hy - 10} 94 ${hy + 12} Q86 ${hy + 10} 82 ${hy - 4} Z"/>`);      // floppy ears
+    if (ex.includes('crescent')) out.push(`<path d="M56 ${hy - 20} A6 6 0 1 0 64 ${hy - 14} A4.6 4.6 0 1 1 56 ${hy - 20} Z" fill="#f6cf56" stroke="#8a6a1a" stroke-width=".8"/>`);      // Luna and Artemis: the moon on the forehead
+    if (s.mark) out.push(`<path d="M44 ${hy - 22} Q60 ${hy - 30} 76 ${hy - 22} Q60 ${hy - 16} 44 ${hy - 22} Z" fill="${s.mark}" opacity=".9"/>`);
+    const muz = { dog: 1, corgi: 1, pig: 1, squirrel: 1 }[k];
+    if (muz) out.push(`<ellipse cx="60" cy="${hy + 10}" rx="${k === 'pig' ? 11 : 12}" ry="${k === 'pig' ? 8 : 9}" fill="${k === 'pig' ? shade(s.c1, .18) : s.c2}" stroke="${k === 'pig' ? ink : 'none'}" stroke-width="1.6"/>`);
+    if (k === 'pig') out.push(`<ellipse cx="56" cy="${hy + 10}" rx="1.8" ry="2.6" fill="${ink}"/><ellipse cx="64" cy="${hy + 10}" rx="1.8" ry="2.6" fill="${ink}"/>`);
+    else if (k === 'bird') out.push(`<path ${st2('#f6b02a', 1.6)} d="M54 ${hy + 4} L60 ${hy + 16} L66 ${hy + 4} Z"/>`);
+    else out.push(`<ellipse cx="60" cy="${hy + 5}" rx="${k === 'cat' || k === 'pika' ? 2.2 : 3.6}" ry="${k === 'cat' || k === 'pika' ? 1.6 : 2.6}" fill="${ink}"/><path d="M55 ${hy + 10} Q60 ${hy + 14} 60 ${hy + 8} Q60 ${hy + 14} 65 ${hy + 10}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/>`);
+    if (k === 'cat') out.push(`<path d="M30 ${hy + 4} L44 ${hy + 6} M30 ${hy + 10} L44 ${hy + 9} M90 ${hy + 4} L76 ${hy + 6} M90 ${hy + 10} L76 ${hy + 9}" stroke="${ink}" stroke-width="1" opacity=".6"/>`);
+    if (k === 'pika') out.push(`<circle cx="38" cy="${hy + 8}" r="5" fill="#f04a3a"/><circle cx="82" cy="${hy + 8}" r="5" fill="#f04a3a"/>`);
+    else out.push(`<ellipse cx="40" cy="${hy + 8}" rx="5" ry="3" fill="#ff7a8a" opacity=".4"/><ellipse cx="80" cy="${hy + 8}" rx="5" ry="3" fill="#ff7a8a" opacity=".4"/>`);
+    out.push(frame === 'blink' ? `<path d="M42 ${hy - 3} Q48 ${hy + 1} 54 ${hy - 3} M66 ${hy - 3} Q72 ${hy + 1} 78 ${hy - 3}" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/>`
+      : [48, 72].map(x => `<ellipse cx="${x}" cy="${hy - 3}" rx="6" ry="7.4" fill="${s.eyes}"/><circle cx="${x - 2}" cy="${hy - 6}" r="2.4" fill="#fff"/><circle cx="${x + 2.2}" cy="${hy - 0.6}" r="1.1" fill="#fff" opacity=".8"/>`).join(''));
+    const DEFS = `<filter id="tksoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.6"/></filter>` + VINYL;
+    const inner = `<ellipse cx="60" cy="167" rx="22" ry="4" fill="#3a2a20" opacity=".2" filter="url(#tksoft)"/><g filter="url(#tkvinyl)">${soft(out.join(''))}</g>`, w = size || 120, h = Math.round(w * 188 / 136);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -14 136 188" width="${w}" height="${h}"><defs>${DEFS}</defs>${inner}</svg>`; }
+  function svg(spec, size, frame) { if (spec && spec.beast) return beast(spec, size, frame); if (spec && spec.img) { const w = size || 120, h = Math.round(w * 188 / 136); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -14 136 188" width="${w}" height="${h}"><image href="${IMG(spec.img, frame)}" x="-8" y="-14" width="136" height="188"/></svg>`; }
     const s = Object.assign({ hair: 'short', hairCol: '#222', eyes: '#222', skin: '#ffd9bd', outfit: 'jacket', c1: '#3a6aff', c2: '#1a1a22', extras: [], face: 'smile' }, spec), ex = s.extras || [], sk = s.skin, r = rand(hash(s.name + s.hair)), back = [], front = [];
     DEF = { tkblur: `<filter id="tkblur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.3"/></filter>`, tksoft: `<filter id="tksoft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.6"/></filter>`, tkvinyl: VINYL };
     if (ex.includes('cape')) back.push(`<path ${st(s.cape || '#fafafa')} d="M34 84 Q10 122 12 158 Q60 164 108 158 Q110 122 86 84 Z"/>`);
@@ -290,7 +328,7 @@ window.ANIME = (function () {
     + `<circle cx="19.4" cy="75.6" r="2.7" fill="#f04a3a"/><circle cx="36.6" cy="75.6" r="2.7" fill="#f04a3a"/><path d="M27 74 L28 75 L29 74 M25.6 76 Q28 78.6 30.4 76" fill="none" stroke="#3a2a10" stroke-width="1" stroke-linecap="round"/>`
     + `<ellipse cx="22.6" cy="93" rx="3.4" ry="2.2" fill="#ffd83a" stroke="#6a4a10" stroke-width="1.2"/><ellipse cx="33.4" cy="93" rx="3.4" ry="2.2" fill="#ffd83a" stroke="#6a4a10" stroke-width="1.2"/></g>`;
   /* a head crop, for the chat's icon in the panel and notes */
-  function icon(spec) { return svg(spec).replace(/viewBox="[^"]*"/, 'viewBox="12 4 96 96"').replace(/width="\d+" height="\d+"/, 'width="28" height="28"'); }
+  function icon(spec) { return svg(spec).replace(/viewBox="[^"]*"/, spec && spec.beast ? 'viewBox="14 58 92 92"' : 'viewBox="12 4 96 96"').replace(/width="\d+" height="\d+"/, 'width="28" height="28"'); }
 
   /* ---------- just the anime's name: its main character, already designed ---------- */
   const K = (aliases, name, anime, hair, hairCol, eyes, outfit, c1, c2, extras, face, aura, skin) => ({ aliases, spec: { name, anime, hair, hairCol, eyes, skin: skin || '#ffd9bd', outfit, c1, c2, extras, face, aura } });
@@ -350,6 +388,7 @@ window.ANIME = (function () {
     K(['konosuba'], 'Kazuma', 'KonoSuba', 'short', '#5a3a2a', '#3a2a22', 'jacket', '#3a8a4a', '#f6f6f6', [], 'grin', '#4aff8a'),
     K(['slime', 'that time i got reincarnated as a slime', 'tensura'], 'Rimuru', 'That Time I Got Reincarnated as a Slime', 'long', '#8ad0f0', '#f0c24e', 'robe', '#1e1e26', '#f6f6f6', [], 'smile', '#7ad0ff'),
     K(['hells paradise', "hell's paradise", 'jigokuraku'], 'Gabimaru', "Hell's Paradise", 'short', '#2a2a36', '#3a3a5a', 'robe', '#f6f2e2', '#2a2a36', [], 'pout', '#ff8a2a'),
+    K(['samurai champloo', 'champloo', 'samurai shampoo'], 'Mugen', 'Samurai Champloo', 'messy', '#1e1e26', '#5a3a2a', 'robe', '#c8282e', '#1e1e26', ['sword'], 'grin', '#ff5a3a', '#d8a07a'),
     K(['assassination classroom'], 'Nagisa', 'Assassination Classroom', 'ponytail', '#4a7ad8', '#3a7ad8', 'shirt', '#f6f6f6', '#2a2a3a', ['tie'], 'smile', '#ffd23e'),
   ];
   ['Shinra', 'Kirito', 'Mob', 'Frieren', 'Rimuru'].forEach(n => { const k = KNOWN.find(k => k.spec.name === n); if (k) k.spec.fly = true; });
@@ -384,11 +423,17 @@ window.ANIME = (function () {
     let hit = KNOWN.find(k => k.aliases.some(a => norm(a) === n) || norm(k.spec.anime) === n);
     if (!hit && n.length >= 3) hit = KNOWN.find(k => k.aliases.concat(k.spec.anime).some(a => { const m = norm(a); return m.startsWith(n) || (m.length >= 4 && n.includes(m)); }));
     if (hit) return JSON.parse(JSON.stringify(Object.assign({}, hit.spec, { key: undefined })));
-    /* not one we know: a character with a look of its own, picked from the name so it is the same every time */
-    const r = rand(hash(n)), pick = a => a[Math.floor(r() * a.length)], nice = String(title).trim().replace(/\s+/g, ' ');
+    /* not one we know: a character with a look of its own, picked from the name so it is the same every time
+       (tokyo.js swaps this for the anime's real characters from AniList as soon as they load: Jam e00b24b1) */
+    const nice = String(title).trim().replace(/\s+/g, ' '); return lookOf(nice, nice); }
+  /* a look of its own for any character name (same every time); girl → long/ponytail/twin-bun hair and drawn slimmer */
+  function lookOf(name, anime, girl) { const r = rand(hash(norm(name) + '|' + norm(anime))), pick = a => a[Math.floor(r() * a.length)];
     const extras = ['scar', 'sword', 'headband', 'earrings', 'freckles', 'marks'].filter(() => r() < .14);
-    return { name: nice, anime: nice, hair: pick(['spiky', 'messy', 'short', 'spikyBig', 'undercut', 'long', 'ponytail', 'pompadour']), hairCol: pick(['#1e1e2a', '#ffd23a', '#ff8a2a', '#ff9dbb', '#e8ecf0', '#3a6ad8', '#5a1e1e', '#26704a', '#8a5a3a', '#b06aff']), eyes: pick(['#3d9bff', '#c0403a', '#30a058', '#8a6aff', '#9a5a32', '#f0b030']), skin: pick(['#ffd9bd', '#ffd2b0', '#f0c09a', '#d8a07a']),
-      outfit: pick(['jacket', 'uniform', 'coat', 'hero', 'robe', 'gi', 'shirt', 'haori']), c1: pick(['#22222e', '#e8333d', '#3a6fd0', '#26a06a', '#ff8a26', '#8a5aff', '#f6f6f6']), c2: pick(['#22222e', '#f0c24e', '#f6f6f6', '#e04050', '#3a3a4a']), extras, face: pick(['grin', 'smile', 'pout', 'determined']), aura: pick(['#ff4fd8', '#2ef2ff', '#ffd23e', '#4dff88', '#ff6a3a', '#8a5aff']) }; }
+    const hair = girl ? pick(['long', 'ponytail', 'odango', 'long']) : null;
+    return Object.assign({ name, anime, hair: pick(['spiky', 'messy', 'short', 'spikyBig', 'undercut', 'long', 'ponytail', 'pompadour']), hairCol: pick(['#1e1e2a', '#ffd23a', '#ff8a2a', '#ff9dbb', '#e8ecf0', '#3a6ad8', '#5a1e1e', '#26704a', '#8a5a3a', '#b06aff']), eyes: pick(['#3d9bff', '#c0403a', '#30a058', '#8a6aff', '#9a5a32', '#f0b030']), skin: pick(['#ffd9bd', '#ffd2b0', '#f0c09a', '#d8a07a']),
+      outfit: pick(['jacket', 'uniform', 'coat', 'hero', 'robe', 'gi', 'shirt', 'haori']), c1: pick(['#22222e', '#e8333d', '#3a6fd0', '#26a06a', '#ff8a26', '#8a5aff', '#f6f6f6']), c2: pick(['#22222e', '#f0c24e', '#f6f6f6', '#e04050', '#3a3a4a']), extras, face: pick(['grin', 'smile', 'pout', 'determined']), aura: pick(['#ff4fd8', '#2ef2ff', '#ffd23e', '#4dff88', '#ff6a3a', '#8a5aff']) }, girl ? { hair, girl: true } : girl === false ? { girl: false } : {}); }
+  /* is this anime one of ours (KNOWN or cast.js), or would fromAnime only invent a stand-in? */
+  function isKnown(title) { const sp = fromAnime(title); return !!(sp && (KNOWN.some(k => k.spec.anime === sp.anime) || (window.ANIME_CAST || {})[sp.anime])); }
 
-  return { PAD, weaponOf, IMG, isGirl, POSE_NAMES, STARTERS, PRESETS, HAIRS, OUTFITS, EXTRAS, FACES, KNOWN, ANIME_NAMES, fromAnime, canFly, powerOf, svg, icon, shade, esc };
+  return { PAD, weaponOf, IMG, isGirl, POSE_NAMES, STARTERS, PRESETS, HAIRS, OUTFITS, EXTRAS, FACES, KNOWN, ANIME_NAMES, fromAnime, lookOf, isKnown, BEASTS, canFly, powerOf, svg, icon, shade, esc };
 })();
