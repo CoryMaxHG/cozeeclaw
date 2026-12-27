@@ -20,6 +20,7 @@ import meetnotes      # 📝 Meeting notes (Cory's Jam 3e52e77e): Tue/Thu notes 
 import chrometabs    # Claude's Chrome tabs close once their Claude is gone or idle (Cory's Jam 3524a682)
 import mentions      # 💬 Slack tags waiting on a reply (Cory's Jam 520a78d7): red bouncing button under 🖥️ HeyGen Computer
 import ccupdate      # ⬆️ Claude Code update button (Cory's Jam 78ea0e2f): green glowing button under 💬 Slack tags runs brew upgrade
+import cstriage      # 🎧 CS triage tracker (Cory's Jam 1c84e60f): top-row button while a CS triage sweep runs: every customer issue, who is on it, ETA
 import iostest       # 📱 Phone app tests button (Cory, 23 Dec 2026): run the iPhone suite, live progress, ETA, possible bugs
 import tasks         # 📋 Tasks (Cory's Jams 4ba478c5 + b7efd9e5): every thing he asked a terminal or chat, what it did, did it do it, and what it sent or drafted
 
@@ -1407,6 +1408,12 @@ def api(h, method, path, body):
         return 200, {'ok': ccupdate.run_update()}
     if method == 'POST' and u.path == '/api/ccupdate/check': # look again now
         ccupdate.check_soon(); return 200, {'ok': True}
+    if u.path == '/api/cstriage':                            # 🎧 CS triage runs: issues, who is on each, ETA (cstriage.py)
+        return 200, cstriage.status()
+    if method == 'POST' and u.path == '/api/cstriage/open':  # open an issue's Slack / Linear / Jam link
+        return 200, {'ok': cstriage.open_link(str(body.get('link') or ''))}
+    if method == 'POST' and u.path == '/api/cstriage/check': # read the runs again now
+        cstriage.check_soon(); return 200, {'ok': True}
     if u.path == '/api/iostest':                             # 📱 phone tests: running? progress, ETA, results (iostest.py)
         return 200, iostest.status()
     if method == 'POST' and u.path == '/api/iostest/run':    # start a run (all, or one area folder)
@@ -1907,5 +1914,6 @@ if __name__ == '__main__':
     signoff.start(DATA)
     mentions.start(DATA)
     ccupdate.start()
+    cstriage.start(DATA)
     chrometabs.start()
     Server(('127.0.0.1', PORT), Handler).serve_forever()

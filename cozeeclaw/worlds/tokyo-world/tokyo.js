@@ -1468,7 +1468,91 @@
       if (!io.hidden) { const r = a.getBoundingClientRect(); io.style.top = (r.bottom + 8) + 'px'; io.style.right = (innerWidth - r.right) + 'px';
         const q = io.getBoundingClientRect(); iop.style.top = Math.min(q.bottom + 8, innerHeight - 120) + 'px'; iop.style.right = (innerWidth - q.right) + 'px'; } }
     ioPoll();
-    paint(); place(); place2(); place3(); place4(); place5(); place6(); addEventListener('resize', () => { place(); place2(); place3(); place4(); place5(); place6(); }); setInterval(() => { place(); place2(); place3(); place4(); place5(); place6(); }, 1000);
+
+    /* 🎧 CS triage tracker (Cory's Jam 1c84e60f, 27 Dec 2026): "When I run CS triage I'd like a new button to pop up ... probably up here [top row].
+       A window opens with all the customer issues it's triaging ... I want to make sure somebody is working on each, and see the ETA of it being done."
+       cstriage.py finds every chat started with the CS triage prompt, its background agents, and (Haiku) the issues; this pill sits after Put away. */
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .tk-cs { position:fixed; z-index:9; border:1px solid #ffd27a99; background:#2a1d0dcc; color:#fff; font:700 13px/1 var(--body, system-ui); padding:10px 15px; border-radius:999px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); box-shadow:0 0 16px -4px #ffb84d; }
+      .tk-cs:hover { background:#ffb84d33; }
+      .tk-cs.run { border-color:#ffb84d; background:#6b3f06dd; animation:tkCsGlow 1.6s ease-in-out infinite; }
+      .tk-cs.bad { border-color:#ff4d5e; background:#8a1020dd; box-shadow:0 0 16px -2px #ff2d45; animation:tkCsGlow 1.1s ease-in-out infinite; }
+      .tk-cs.good { border-color:#5dff9a99; background:#0d2a1acc; box-shadow:0 0 14px -4px #2dff7a; animation:none; }
+      @keyframes tkCsGlow { 50% { box-shadow:0 0 26px 2px #ffb84d; } }
+      .tk-cs[hidden], body.wb .tk-cs, body.beside .tk-cs, body.leaving .tk-cs { display:none !important; }
+      .tk-csp { position:fixed; z-index:30; width:min(520px, 94vw); max-height:min(76vh, 720px); overflow:auto; background:#1a1208f2; color:#fff; border:1px solid #ffb84d88; border-radius:18px; padding:14px; box-shadow:0 18px 50px -10px #000c, 0 0 24px -8px #ffb84d; backdrop-filter:blur(14px); font:500 13px/1.4 var(--body, system-ui); }
+      .tk-csp[hidden], body.wb .tk-csp, body.beside .tk-csp { display:none !important; }
+      .tk-csp h4 { margin:0 0 4px; font:800 15px/1.2 var(--body, system-ui); display:flex; align-items:center; gap:8px; } .tk-csp h4 span { flex:1; }
+      .tk-csp .sub { opacity:.72; font-size:12px; margin-bottom:8px; }
+      .tk-csp .big { font:800 22px/1.15 var(--body, system-ui); margin:6px 0 2px; } .tk-csp .big small { font-size:13px; opacity:.7; font-weight:700; }
+      .tk-csp .bar { height:8px; border-radius:99px; background:#ffffff1a; overflow:hidden; margin:8px 0 6px; } .tk-csp .bar i { display:block; height:100%; background:linear-gradient(90deg, #ff9f1a, #ffe07a); border-radius:99px; transition:width .6s; }
+      .tk-csp .it { border:1px solid #ffffff22; background:#ffffff0d; border-radius:12px; padding:9px 10px; margin-top:7px; }
+      .tk-csp .it.orphan { background:#ff2d4518; border-color:#ff4d5e88; } .tk-csp .it.fin { opacity:.62; } .tk-csp .it.blk { border-color:#ffd27a99; }
+      .tk-csp .it b { display:block; word-break:break-word; } .tk-csp .it .k { opacity:.65; font-weight:800; margin-right:6px; }
+      .tk-csp .who { margin:4px 0 2px; font-weight:700; } .tk-csp .who.w { color:#7dffb3; } .tk-csp .who.n { color:#ff8090; } .tk-csp .who.o { color:#9fc6ff; }
+      .tk-csp .now { opacity:.75; font-size:12px; } .tk-csp .need { color:#ffd27a; font-size:12px; margin-top:3px; }
+      .tk-csp .st { display:inline-block; font:800 10px/1 var(--body, system-ui); letter-spacing:.05em; text-transform:uppercase; padding:3px 6px; border-radius:6px; background:#ffffff22; margin-left:6px; vertical-align:2px; }
+      .tk-csp .row { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+      .tk-csp button { border:1px solid #ffffff40; background:#ffffff14; color:#fff; font:700 12px/1 var(--body, system-ui); padding:7px 10px; border-radius:999px; cursor:pointer; }
+      .tk-csp button:hover { background:#ffffff30; } .tk-csp button.go { background:#e07b00; border-color:#e07b00; } .tk-csp button.go:hover { background:#ff9a1f; }
+      .tk-csp .x { margin:0; padding:5px 9px; }
+      .tk-csp h5 { margin:12px 0 2px; font:800 12px/1 var(--body, system-ui); letter-spacing:.06em; text-transform:uppercase; opacity:.75; }
+      .tk-csp .runs { font-size:12px; opacity:.8; }
+    </style>`);
+    const cs = document.createElement('button'); cs.type = 'button'; cs.className = 'tk-cs'; cs.hidden = true;
+    const csp = document.createElement('div'); csp.className = 'tk-csp'; csp.hidden = true; csp.setAttribute('role', 'dialog'); csp.setAttribute('aria-label', 'CS triage');
+    document.body.append(cs, csp);
+    const CS = { d: null, t: 0 };
+    const csAgo = t => ioDur(Date.now() / 1000 - t);
+    const csShown = d => !!d && ((d.items || []).length || (d.runs || []).length) && (d.active || (d.ended && Date.now() / 1000 - d.ended < 1800));
+    const csWho = i => i.status === 'blocked' ? ['b', '⏸ Waiting on you'] : i.orphan ? ['n', i.whoState === 'nobody' ? '⚠️ Nobody is working on this' : `⚠️ Nobody: its ${i.who === 'agent' ? 'agent' : 'chat'} ${i.whoState}`]
+      : ['drafted', 'closed', 'skipped', 'done'].includes(i.status) ? ['', '✓ Finished' + (i.agent ? ' by agent “' + i.agent + '”' : '')]
+      : i.who === 'agent' ? ['w', `🤖 Agent “${i.agent}” · ${i.whoState === 'quiet' ? 'quiet 10+ min, may be stuck' : 'working'}`]
+      : i.who === 'chat' ? ['w', `🎧 ${i.run} · ${i.whoState}`] : i.who === 'other' ? ['o', '↗ Another session has it'] : ['n', '⚠️ Nobody is working on this'];
+    const csPaint = () => { const d = CS.d || {}, c = d.counts || {}; cs.hidden = !csShown(d) || !cs.dataset.spot; if (cs.hidden) { csp.hidden = true; return; }
+      const bad = c.orphan > 0;
+      cs.classList.toggle('bad', bad); cs.classList.toggle('run', !bad && !!d.active); cs.classList.toggle('good', !bad && !d.active);
+      cs.textContent = d.active ? (d.finding && !c.total ? '🎧 CS triage · finding issues' : `🎧 CS triage · ${c.done || 0}/${c.total || 0} done`) + (d.eta ? ` · ~${ioDur(d.eta)} left` : '') + (bad ? ` · ⚠️ ${c.orphan} with nobody` : '')
+        : `🎧 CS triage · ✓ ${c.total || 0} issue${c.total === 1 ? '' : 's'}` + (bad ? ` · ⚠️ ${c.orphan} with nobody` : '') + (c.need ? ` · ${c.need} need you` : '');
+      cs.title = 'Customer issues the CS triage sweep is working, who is on each, and the ETA';
+      if (!csp.hidden) csRender(); };
+    function csRender() { const d = CS.d || {}, c = d.counts || {}, items = d.items || [], runs = d.runs || [];
+      const pct = c.total ? Math.round((c.done || 0) / c.total * 100) : 0;
+      const head = `<h4><span>🎧 CS triage</span><button type="button" data-csre title="Read the triage chats again now">↻</button><button type="button" class="x" data-csclose title="Close">✕</button></h4>`;
+      const st = d.active ? `<div class="big">${d.eta ? '~' + ioDur(d.eta) + ' <small>left' : '<small>working'} · ${c.done || 0} of ${c.total || 0} issues done</small></div><div class="bar"><i style="width:${pct}%"></i></div>`
+        + `<div class="sub">${d.finding ? 'Still finding issues in Slack and Linear · ' : ''}ETA = the time Claude said, else how long a triage agent usually takes here (~${ioDur(d.usual || 1500)})</div>`
+        : `<div class="sub">Finished ${d.ended ? csAgo(d.ended) + ' ago' : ''} · ${c.total || 0} issues</div>`;
+      const rn = `<div class="runs">${runs.map(r => `${r.busy ? '🟢' : r.alive ? '🟡' : '⚪'} <b>${esc(r.name)}</b> · started ${csAgo(r.started)} ago · ${r.agents.filter(a => a.state === 'working').length} agent${r.agents.filter(a => a.state === 'working').length === 1 ? '' : 's'} working · <button type="button" data-csshow="${esc(r.sid)}">🪟 Window</button>`).join('<br>')}</div>`;
+      const card = i => { const [k, w] = csWho(i), fin = ['drafted', 'closed', 'skipped', 'done'].includes(i.status);
+        return `<div class="it${i.orphan ? ' orphan' : ''}${fin ? ' fin' : ''}${i.status === 'blocked' ? ' blk' : ''}"><b><span class="k">${esc(i.key)}</span>${esc(i.title)}<span class="st">${esc(i.status)}</span></b>`
+          + `<div class="who ${k}">${esc(w)}${!fin && i.eta ? ' · ~' + ioDur(i.eta) + ' left' : ''}</div>`
+          + (i.now ? `<div class="now">${esc(i.now)}${i.from ? ' · from ' + esc(i.from) : ''}</div>` : '') + (i.need && !fin ? `<div class="need">👉 ${esc(i.need)}</div>` : '')
+          + `<div class="row">${i.link ? `<button type="button" data-cslink="${esc(i.link)}">Open ${/linear\.app/.test(i.link) ? 'in Linear' : /jam\.dev/.test(i.link) ? 'Jam' : 'in Slack'}</button>` : ''}${i.orphan ? `<button type="button" class="go" data-csgive="${esc(i.key)}">🤖 Give to an agent</button>` : ''}<button type="button" data-csshow="${esc(i.sid)}">🪟 Its window</button></div></div>`; };
+      const open = items.filter(i => !['drafted', 'closed', 'skipped', 'done'].includes(i.status)), fin = items.filter(i => !open.includes(i));
+      csp.innerHTML = head + st + rn + (items.length ? '' : `<div class="sub" style="margin-top:10px">${CS.d && CS.d.reading ? 'Reading the triage chat…' : 'No issues listed yet.'}</div>`)
+        + (open.length ? `<h5>Being triaged (${open.length})</h5>` + open.map(card).join('') : '') + (fin.length ? `<h5>Finished (${fin.length})</h5>` + fin.map(card).join('') : ''); }
+    async function csPoll() { try { const r = await fetch('/api/cstriage'); if (r.ok) CS.d = await r.json(); } catch (e) {} place7(); csPaint();
+      clearTimeout(CS.t); CS.t = setTimeout(csPoll, CS.d && CS.d.active ? 5000 : 20000); }
+    cs.addEventListener('click', e => { e.stopPropagation(); if (UI.sfx) UI.sfx('click'); csp.hidden = !csp.hidden; if (!csp.hidden) { csRender(); place7(); csPoll(); } });
+    csp.addEventListener('click', async e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.csclose !== undefined) { csp.hidden = true; return; }
+      if (b.dataset.csre !== undefined) { b.textContent = '⏳'; await smPost('/api/cstriage/check'); return setTimeout(csPoll, 1500); }
+      if (b.dataset.cslink) return smPost('/api/cstriage/open', { link: b.dataset.cslink });
+      if (b.dataset.csshow) { const t = await fetch('/api/terms').then(r => r.json()).catch(() => ({})), w = ((t && t.windows) || []).find(x => x.sid === b.dataset.csshow);
+        if (w) return smPost('/api/termact', { id: w.id, act: 'show' }); b.textContent = 'No window open'; return; }
+      const it = (CS.d && CS.d.items || []).find(i => i.key === b.dataset.csgive);
+      if (it) { csp.hidden = true; const ch = plainChat({ title: 'CS: ' + (it.key || it.title).slice(0, 30), short: 'CS triage' });
+        setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !ch) return;
+          i.value = `Run /bug-triaging on this customer issue. Nobody is working on it right now (the CS triage sweep's ${it.who === 'agent' ? 'agent' : 'chat'} ${it.whoState}).\n${it.key} · ${it.title}${it.link ? '\n' + it.link : ''}${it.now ? '\nWhere it stood: ' + it.now : ''}\nRepro on prod 10x with a Jam, then a Slack DRAFT in the thread (never send). `;
+          i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); } });
+    addEventListener('keydown', e => { if (!csp.hidden && e.key === 'Escape') csp.hidden = true; });
+    document.addEventListener('click', e => { if (!csp.hidden && !csp.contains(e.target) && e.target !== cs) csp.hidden = true; });
+    function place7() { const a = ['away', 'proj'].map(x => $(x)).find(el => el && !el.hidden && el.getBoundingClientRect().width);
+      if (!a) { cs.dataset.spot = ''; cs.hidden = true; csp.hidden = true; return; } cs.dataset.spot = '1';
+      const r = (a.id === 'proj' && a.firstElementChild ? a.firstElementChild : a).getBoundingClientRect(); cs.style.left = (r.right + 10) + 'px'; cs.style.top = r.top + 'px';
+      if (!cs.hidden) { const q = cs.getBoundingClientRect(); cs.style.top = (r.top + (r.height - q.height) / 2) + 'px'; csp.style.top = (q.bottom + 8) + 'px'; csp.style.left = Math.max(8, Math.min(q.left, innerWidth - csp.offsetWidth - 8)) + 'px'; } }
+    csPoll();
+    paint(); place(); place2(); place3(); place4(); place5(); place6(); place7(); addEventListener('resize', () => { place(); place2(); place3(); place4(); place5(); place6(); place7(); }); setInterval(() => { place(); place2(); place3(); place4(); place5(); place6(); place7(); }, 1000);
   })();
   requestAnimationFrame(frame);
   pollTerms();
