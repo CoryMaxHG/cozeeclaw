@@ -852,7 +852,7 @@
     .tk-find .tkt-res i { font-style:normal; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; margin-left:6px; padding:2px 7px; border-radius:999px; background:#ffffff14; color:#b9a8ff; vertical-align:2px; } .tk-find .tkt-res i.tkt-need { background:#ff3b4e; color:#fff; }
   </style>`);
   const termBadge = w => termSent(w) ? ['tkt-ok', '✓ Draft sent · can close'] : termNeeds(w) ? ['tkt-need', 'Needs you'] : w.state === 'working' ? ['tkt-work', 'Working…'] : termHolds(w) ? ['tkt-hold', '⏳ Waiting on a run, not you'] : w.verdict === 'working' ? ['tkt-work', 'Still going'] : termUnsure(w) ? ['tkt-hold', termSub(w)] : termDone(w) ? ['tkt-ok', 'Can close'] : ['', termSub(w)];
-  function talk(w, note) { tFor = w.id; clearTimeout(tPoll); const [cls, lab] = termBadge(w);
+  function talk(w, note, csNeed, csAbout) { tFor = w.id; clearTimeout(tPoll); tdlg.dataset.csneed = csNeed || ''; tdlg.dataset.csabout = csAbout || ''; const [cls, lab] = termBadge(w);
     tdlg.innerHTML = `<div class="tk-card tk-talk" role="dialog" aria-label="${esc(w.title)}"><header><div class="nm">${TSPEC[w.id] ? A.icon(TSPEC[w.id]) : ''}<span>${TSPEC[w.id] ? `<strong>${esc(TSPEC[w.id].name)}</strong> · ${esc(TSPEC[w.id].anime)}` : 'Terminal'}</span></div><button type="button" class="x" data-close aria-label="Close">×</button></header>
       <span class="tkt-st ${cls}">${esc(lab)}</span><h3>${esc(w.title)}</h3>
       <div class="tkt-row tkt-wait" id="tksum"><small>What it's doing</small>${esc(w.recap ? clip(w.recap, 170) : 'Reading the window')}</div>
@@ -869,7 +869,7 @@
       const sum = tdlg.querySelector('#tksum'), ask = tdlg.querySelector('#tkask'), opts = tdlg.querySelector('#tkopts'), said = tdlg.querySelector('#tksaid'), send = tdlg.querySelector('#tksend');
       sum.lastChild.textContent = d.summary || d.recap || 'Nothing said yet.'; sum.classList.toggle('tkt-wait', !!d.pending);
       const w0 = TERMS.find(x => x.id === id); if (w0 && d.verdict && d.verdict !== w0.verdict) { w0.verdict = d.verdict; const [c2, l2] = termBadge(w0), b = tdlg.querySelector('.tkt-st'); if (b) { b.className = 'tkt-st ' + c2; b.textContent = l2; } }      // the summary can turn an ask into a wait
-      ask.hidden = !d.ask; ask.querySelector('small').textContent = 'Needs from you'; ask.querySelector('span').textContent = d.ask || ''; ask.classList.toggle('tkt-wait', !!d.pending);
+      { const a = tdlg.dataset.csneed || d.ask; ask.hidden = !a; ask.querySelector('small').textContent = 'Needs from you'; ask.querySelector('span').textContent = a || ''; }      /* 💬 opened from a CS triage issue: that issue's ask */ ask.classList.toggle('tkt-wait', !!d.pending);
       if (w0) w0.check = d.check || null;
       if (d.check && d.check.done !== 'yes' && !(d.draft && d.draft.sent === true) && !d.ask) { ask.hidden = false; ask.classList.remove('tkt-wait'); ask.querySelector('small').textContent = d.check.done === 'no' ? 'Main task not done yet?' : 'Not sure the main task is done'; ask.querySelector('span').textContent = (d.check.task ? d.check.task + ': ' : '') + (d.check.why || '') + ' Look, then ✕ Close it if it is done.'; }      /* 🧹 kept it open (Jam d627ac7f) */
       const dr = d.draft; if (w0 && dr) w0.draft = dr;      /* did he already send the Slack draft it asks for? (drafts.py, Jam 5c3062bc) */
@@ -884,7 +884,7 @@
       if ((d.pending || (d.draft && d.draft.sent !== true && (d.draft.pending || Date.now() / 1000 - d.draft.checked > 60))) && n < 60) tPoll = setTimeout(() => loadBrief(id, n + 1), 2500); }).catch(() => {}); }
   const say = (t, err) => { const m = tdlg.querySelector('#tkmsg2'); if (m) { m.textContent = t || ''; m.classList.toggle('tkt-err', !!err); } };
   function sendReply(text) { const id = tFor, w = TERMS.find(x => x.id === id), send = tdlg.querySelector('#tksend'); text = String(text || '').trim(); if (!text || !id) return say('Type an answer first.', true);
-    send.disabled = true; say('Sending…'); stopMic();
+    send.disabled = true; say('Sending…'); stopMic(); if (tdlg.dataset.csabout) text = `About ${tdlg.dataset.csabout}: ${text}`;      /* 💬 the sweep has several issues waiting; say which one */
     fetch('/api/termreply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) }).then(x => x.json()).then(d => {
       if (d.error) { send.disabled = false; return say(d.error, true); }
       if (UI.sfx) UI.sfx('click'); say('Sent ✓ Claude is on it in its window.'); if (w) { w.state = 'working'; w.verdict = 'working'; w.ask = ''; } const o = slots['term|' + id]; if (o) { o.pop = 1; o.hop = 1; }
@@ -1527,7 +1527,7 @@
         return `<div class="it${i.orphan ? ' orphan' : ''}${fin ? ' fin' : ''}${i.status === 'blocked' ? ' blk' : ''}"><b><span class="k">${esc(i.key)}</span>${esc(i.title)}<span class="st">${esc(i.status)}</span></b>`
           + `<div class="who ${k}">${esc(w)}${!fin && i.eta ? ' · ~' + ioDur(i.eta) + ' left' : ''}</div>`
           + (i.now ? `<div class="now">${esc(i.now)}${i.from ? ' · from ' + esc(i.from) : ''}</div>` : '') + (i.need && !fin ? `<div class="need">👉 ${esc(i.need)}</div>` : '')
-          + `<div class="row">${i.link ? `<button type="button" data-cslink="${esc(i.link)}">Open ${/linear\.app/.test(i.link) ? 'in Linear' : /jam\.dev/.test(i.link) ? 'Jam' : 'in Slack'}</button>` : ''}${i.orphan ? `<button type="button" class="go" data-csgive="${esc(i.key)}">🤖 Give to an agent</button>` : ''}<button type="button" data-csshow="${esc(i.sid)}">🪟 Its window</button></div></div>`; };
+          + `<div class="row">${i.link ? `<button type="button" data-cslink="${esc(i.link)}">Open ${/linear\.app/.test(i.link) ? 'in Linear' : /jam\.dev/.test(i.link) ? 'Jam' : 'in Slack'}</button>` : ''}${i.orphan ? `<button type="button" class="go" data-csgive="${esc(i.key)}">🤖 Give to an agent</button>` : ''}${fin ? '' : `<button type="button"${i.status === 'blocked' ? ' class="go"' : ''} data-cschat="${esc(i.key)}" title="Answer its Claude right here; it carries on in its window">💬 ${i.status === 'blocked' ? 'Answer it' : 'Chat'}</button>`}<button type="button" data-csshow="${esc(i.sid)}">🪟 Its window</button></div></div>`; };
       const open = items.filter(i => !['drafted', 'closed', 'skipped', 'done'].includes(i.status)), fin = items.filter(i => !open.includes(i));
       csp.innerHTML = head + st + rn + (items.length ? '' : `<div class="sub" style="margin-top:10px">${CS.d && CS.d.reading ? 'Reading the triage chat…' : 'No issues listed yet.'}</div>`)
         + (open.length ? `<h5>Being triaged (${open.length})</h5>` + open.map(card).join('') : '') + (fin.length ? `<h5>Finished (${fin.length})</h5>` + fin.map(card).join('') : ''); }
@@ -1538,6 +1538,15 @@
       if (b.dataset.csclose !== undefined) { csp.hidden = true; return; }
       if (b.dataset.csre !== undefined) { b.textContent = '⏳'; await smPost('/api/cstriage/check'); return setTimeout(csPoll, 1500); }
       if (b.dataset.cslink) return smPost('/api/cstriage/open', { link: b.dataset.cslink });
+      /* 💬 Cory's Jam 34523676 (30 Dec 2026): "Waiting on you" needs a chat, not a window: the Talk card for the window running that issue, with the ask already shown. Type (or say) the answer, it goes to that Claude. */
+      if (b.dataset.cschat) { const it = (CS.d && CS.d.items || []).find(i => i.key === b.dataset.cschat); if (!it) return;
+        const t = await fetch('/api/terms').then(r => r.json()).catch(() => ({})), w0 = ((t && t.windows) || []).find(x => x.sid === it.sid), w = w0 && (TERMS.find(x => x.id === w0.id) || w0);
+        csp.hidden = true;
+        if (w) { talk(w, { text: `${it.key} · ${it.title}` }, it.need, `${it.key} (${it.title})`); const ask = tdlg.querySelector('#tkask'); if (ask && it.need) { ask.hidden = false; ask.querySelector('span').textContent = it.need; } return; }
+        const ch = plainChat({ title: 'CS: ' + (it.key || it.title).slice(0, 30), short: 'CS triage' });      /* its window is gone: a fresh chat with the issue filled in */
+        setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !ch) return;
+          i.value = `Pick up this blocked customer issue from the CS triage sweep and run /bug-triaging on it.\n${it.key} · ${it.title}${it.link ? '\n' + it.link : ''}${it.now ? '\nWhere it stood: ' + it.now : ''}${it.need ? '\nIt was waiting on me for: ' + it.need : ''}\nMy answer: `;
+          i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); return; }
       if (b.dataset.csshow) { const t = await fetch('/api/terms').then(r => r.json()).catch(() => ({})), w = ((t && t.windows) || []).find(x => x.sid === b.dataset.csshow);
         if (w) return smPost('/api/termact', { id: w.id, act: 'show' }); b.textContent = 'No window open'; return; }
       const it = (CS.d && CS.d.items || []).find(i => i.key === b.dataset.csgive);
