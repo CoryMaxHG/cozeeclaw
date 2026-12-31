@@ -1412,6 +1412,9 @@
       .tk-iop .err { background:#ff2d4522; border:1px solid #ff4d5e88; border-radius:10px; padding:8px 10px; margin-top:8px; }
       .tk-iop select { background:#ffffff14; color:#fff; border:1px solid #ffffff40; border-radius:999px; font:700 12px/1 var(--body, system-ui); padding:7px 9px; }
       .tk-iop select option { color:#000; }
+      .tk-iop .ioask { display:flex; gap:6px; margin-top:8px; align-items:flex-end; } .tk-iop .ioask[hidden] { display:none; }
+      .tk-iop .ioask textarea { flex:1; min-height:34px; max-height:120px; resize:none; background:#ffffff14; color:#fff; border:1px solid #ffffff40; border-radius:12px; padding:8px 10px; font:500 12px/1.35 var(--body, system-ui); }
+      .tk-iop .ioask textarea::placeholder { color:#ffffff88; } .tk-iop button.iochat { background:#7a3cff; border-color:#7a3cff; } .tk-iop button.iochat:hover { background:#9161ff; }
     </style>`);
     const io = document.createElement('button'); io.type = 'button'; io.className = 'tk-io'; io.hidden = true;
     const iop = document.createElement('div'); iop.className = 'tk-iop'; iop.hidden = true; iop.setAttribute('role', 'dialog'); iop.setAttribute('aria-label', 'Phone app tests');
@@ -1441,15 +1444,34 @@
       const ctl = r.running ? `<div class="row"><button type="button" class="stop" data-iostop>⏹ Stop</button><button type="button" data-iodir>📂 Results folder</button></div>`
         : `<div class="row"><button type="button" class="go" data-iorun>▶ Run all tests</button><select data-ioarea aria-label="Run one area"><option value="">…or one area</option>${areas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select>${r.dir ? '<button type="button" data-iodir>📂 Results</button>' : ''}</div>`;
       const add = `<div class="row"><button type="button" data-ioadd title="New chat that writes a new test for this suite">➕ Add a test</button>${d.bug_doc ? '<button type="button" data-iodoc title="New chat that reads every bug in the Notion doc and adds a test for each one the suite does not cover yet">📝 Add tests from the Notion doc</button>' : ''}c.f.length && !r.running ? '<button type="button" data-ioall title="New chat that checks every failure: real bug or test to fix">🔍 Check all failures</button>' : ''}</div>`;
-      const fails = c.f.length ? `<h5>Failing · product bug or test to fix?</h5>` + c.f.map((t, i) => `<div class="it"><b>${esc(t.name)}</b><small>${esc(t.spec)}</small><button type="button" class="go" data-iochk="${i}">🔍 Check it</button>${t.shot ? `<button type="button" data-ioshot="${esc(t.shot)}">🖼 Screenshot</button>` : ''}</div>`).join('') : '';
-      iop.innerHTML = head + state + cnt + note + ctl + add + fails; }
+      const fails = c.f.length ? `<h5>Failing · product bug or test to fix?</h5>` + c.f.map((t, i) => `<div class="it"><b>${esc(t.name)}</b><small>${esc(t.spec)}</small><button type="button" class="go" data-iochk="${i}">🔍 Check it</button><button type="button" class="iochat" data-iotalk="${i}" title="Talk this failure through with Claude: what the bug is and what to do about it">💬 ${ioChatOf(t) ? 'Back to the chat' : 'Chat'}</button>${t.shot ? `<button type="button" data-ioshot="${esc(t.shot)}">🖼 Screenshot</button>` : ''}<form class="ioask" data-ioask="${i}" hidden><textarea rows="1" placeholder="Ask about it… e.g. what do you think the bug is?" aria-label="Your question about this failure"></textarea><button type="submit" class="iochat">Send</button></form></div>`).join('') : '';
+      const keep = [...iop.querySelectorAll('[data-ioask]')].filter(f => !f.hidden).map(f => { const a = f.querySelector('textarea'); return { k: f.dataset.ioask, v: a.value, foc: document.activeElement === a, p: a.selectionStart }; });
+      iop.innerHTML = head + state + cnt + note + ctl + add + fails;      // re-drawn on every poll: an open 💬 box keeps what he typed (and the cursor)
+      keep.forEach(o => { const f = iop.querySelector(`[data-ioask="${o.k}"]`); if (!f) return; f.hidden = false; const a = f.querySelector('textarea'); a.value = o.v; if (o.foc) { a.focus(); a.setSelectionRange(o.p, o.p); } }); }
     async function ioPoll() { try { const r = await fetch('/api/iostest'); if (r.ok) IO.d = await r.json(); } catch (e) {} ioPaint(); place6();
       clearTimeout(IO.t); IO.t = setTimeout(ioPoll, IO.d && IO.d.run && IO.d.run.running ? 3000 : 30000); }
     const ioChat = (title, text) => { const ch = plainChat({ title, short: 'iPhone tests' });
       setTimeout(() => { const vis = el => el && el.offsetParent !== null, i = [$('tctext'), $('chati')].find(vis); if (!i || !ch) return; i.value = text;
         i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+    /* 💬 Chat on a failing test (Cory's Jam 656880fd, 31 Dec 2026): "a way to click and chat here, just like the chat on a character … what do you think the bug is,
+       and then we can talk about it, see what the resolution is". The card opens a small box; his question goes, with the failure's details, to a new character's
+       chat that answers on the Talk card and talks it through (nothing fixed or filed until he says). The chat is remembered per test, so 💬 later goes back to it. */
+    const IOCH_KEY = 'tk-iochats', ioKey = t => t.spec + ' › ' + t.name;
+    const ioChats = (() => { try { return JSON.parse(localStorage.getItem(IOCH_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+    const ioChatOf = t => { const id = ioChats[ioKey(t)], c = id && D.chats.find(x => x.id === id && x.state !== 'gone'); return c || null; };
+    const ioTalk = (t, q) => { const r = (IO.d && IO.d.run) || {}, suite = (IO.d && IO.d.suite) || 'the suite'; q = String(q || '').trim() || 'What do you think the bug is?';
+      const ch = plainChat({ title: 'iPhone chat: ' + t.name.slice(0, 40), short: 'iPhone tests' }); if (!ch) return;
+      ioChats[ioKey(t)] = ch.id; try { localStorage.setItem(IOCH_KEY, JSON.stringify(ioChats)); } catch (e) {}
+      const text = `Let's talk about this failing ${ioLabel()} test. Suite: ${suite} (WebdriverIO + Appium on the real iPhone).\nTest: ${t.spec} › ${t.name}\nRun folder: ${r.dir || '(run folder)'} (log: run.log, failure screenshots FAIL-*.png there).\nRead the spec, the log and the screenshot first, then answer me in plain words: what the test checks, what went wrong, and whether you think it is a real product bug or the test drifted, with how sure you are. We are talking it through: do not change files, re-run tests, or file anything until I say. Keep answers short.\nMy question: ${q}`;
+      setTimeout(() => { const vis = el => el && el.offsetParent !== null, tc = $('tctext'), i = [tc, $('chati')].find(vis); if (!i) return;
+        i.value = text; i.dispatchEvent(new Event('input', { bubbles: true }));
+        const f = i === tc ? $('tcform') : $('chatf'); if (f && f.requestSubmit) f.requestSubmit(); }, 300); };
     io.addEventListener('click', e => { e.stopPropagation(); if (UI.sfx) UI.sfx('click'); iop.hidden = !iop.hidden; if (!iop.hidden) { IO.msg = ''; ioRender(); place6(); ioPoll(); } });
     iop.addEventListener('change', e => e.stopPropagation());
+    const ioAsk = f => { const t = ioCount((IO.d && IO.d.run) || {}).f[+f.dataset.ioask]; if (!t) return; const q = f.querySelector('textarea').value; iop.hidden = true; ioTalk(t, q); };
+    iop.addEventListener('submit', e => { const f = e.target.closest('[data-ioask]'); if (!f) return; e.preventDefault(); e.stopPropagation(); ioAsk(f); });
+    iop.addEventListener('keydown', e => { const f = e.target.closest && e.target.closest('[data-ioask]'); if (!f) return; e.stopPropagation();
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ioAsk(f); } else if (e.key === 'Escape') { e.preventDefault(); f.hidden = true; } });
     iop.addEventListener('click', async e => { e.stopPropagation(); const b = e.target.closest('button'); if (!b) return; const d = IO.d || {}, r = d.run || {}, suite = d.suite || 'the suite';
       if (b.dataset.ioclose !== undefined) { iop.hidden = true; return; }
       if (b.dataset.iorun !== undefined) { const sel = iop.querySelector('[data-ioarea]'), area = sel ? sel.value : ''; b.disabled = true; b.textContent = '⏳ Starting…';
@@ -1460,6 +1482,9 @@
       if (b.dataset.ioshot) return smPost('/api/iostest/open', { what: 'shot', name: b.dataset.ioshot });
       if (b.dataset.ioadd !== undefined) { iop.hidden = true; return ioChat('Add an iPhone test', `Add a new automation test to the ${ioLabel()} suite at ${suite} (WebdriverIO + Appium on the real iPhone). Read its README and a similar spec first, follow the same style and tags, run only the new spec on the phone until it passes, and tell me what it covers. The test I want: `); }
       if (b.dataset.iodoc !== undefined) { iop.hidden = true; return ioChat('iPhone tests from Notion bugs', `Read the bug doc ${d.bug_doc} (Notion) and go through EVERY bug in it. For each one, check whether a test in the ${ioLabel()} suite at ${suite} (WebdriverIO + Appium on the real iPhone) already covers that scenario. For each one that is not covered, write a test that fails while the bug is there and passes once it is fixed: read the suite's README and a similar spec first, follow the same style and tags, and tag tests for bugs that are still open so they show up as possible bugs, not test drift. Run only the new specs on the phone (wait if a run is going). Then give me a table: bug → test (new / already covered / can't automate, and why).`); }
+      if (b.dataset.iotalk !== undefined) { const t = ioCount(r).f[+b.dataset.iotalk]; if (!t) return; const c = ioChatOf(t);
+        if (c) { iop.hidden = true; return UI.open({ kind: 'chat', id: c.id }); }
+        const f = iop.querySelector(`[data-ioask="${b.dataset.iotalk}"]`); if (!f) return; f.hidden = !f.hidden; if (!f.hidden) setTimeout(() => f.querySelector('textarea').focus(), 0); return; }
       const one = b.dataset.iochk, fl = ioCount(r).f;
       if (one !== undefined || b.dataset.ioall !== undefined) { const list = one !== undefined ? [fl[+one]] : fl; iop.hidden = true;
         ioChat(one !== undefined ? 'iPhone fail: ' + list[0].name.slice(0, 40) : 'iPhone failures', `These ${ioLabel()} iPhone tests failed in the run at ${r.dir || '(run folder)'} (log: run.log, failure screenshots FAIL-*.png there). Suite: ${suite}.\n` + list.map(t => `- ${t.spec} › ${t.name}`).join('\n') + `\nFor each one, find out if it is a real product bug or the test needs fixing (look at the screenshot and log, re-run just that spec on the phone). Fix tests that drifted. For real bugs, show me the proof and repro steps; do not file anything without asking me.`); } });
