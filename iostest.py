@@ -11,7 +11,8 @@ tells which (the panel's 🔍 button opens a chat that checks).
 
 Everything machine-specific lives in data/iostest.json (not shared), for example:
   {"label": "iPhone app", "suite": "/path/to/appium", "node_bin": "/opt/homebrew/opt/node@22/bin",
-   "runs": "~/.my-suite/runs", "device_cmd": ["/path/to/pymobiledevice3", "usbmux", "list"]}
+   "runs": "~/.my-suite/runs", "device_cmd": ["/path/to/pymobiledevice3", "usbmux", "list"],
+   "bug_doc": "https://www.notion.so/<bug list page>"}      # optional: shows "Add tests from the Notion doc"
 Without that file the button stays hidden. Mac only (Appium + Xcode drive the phone).
 """
 import glob, json, os, re, signal, subprocess, threading, time
@@ -92,7 +93,7 @@ def status():
     with _lock:
         r = json.loads(json.dumps(_run))
     out = {'configured': bool(c), 'label': (c or {}).get('label') or 'iPhone app', 'areas': areas() if c else [],
-           'suite': (c or {}).get('suite') or '', 'run': r}
+           'suite': (c or {}).get('suite') or '', 'bug_doc': (c or {}).get('bug_doc') or '', 'run': r}
     if r.get('running'):
         now = time.time()
         done = {s['spec'] for s in r.get('files', []) if s.get('end')}
