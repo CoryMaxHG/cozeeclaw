@@ -20,13 +20,18 @@
   /* How loud each little sound is. These numbers level them: measured the way the ear hears loudness (a short tap sounds quieter than a long note of the same size), every sound lands at the same loudness,
      except the hover tap, which is kept a step under the rest because it plays constantly. Change a sound's notes and its number here needs measuring again. */
   const LOUD = { finished: .443, open: .46, click: 1.7, tick: 2.5, esc: 1.5, letter: 3.05 };
-  function chime() { if (!(SND.vol > 0)) return; wake(chimeNow); }
+  /* NO SOUND ON ITS OWN (Cory, Jam 05ac87ac, 30 Dec 2026: "I never want Cozeeclaw to make noises on its own. Ever."): every little sound and the chime play only
+     right after his own click/key (600 ms), and the hover tap only while the mouse is really moving (a character walking under a still cursor used to tap). */
+  let userAt = -1e9, moveAt = -1e9; addEventListener('pointerdown', () => { userAt = performance.now(); }, true); addEventListener('keydown', () => { userAt = performance.now(); }, true);
+  addEventListener('pointermove', () => { moveAt = performance.now(); }, true);
+  const byHim = kind => { const n = performance.now(); return n - userAt < 600 || (kind === 'tick' && n - moveAt < 150); };
+  function chime() { if (!(SND.vol > 0) || !byHim('chime')) return; wake(chimeNow); }
   function chimeNow() { const t0 = ac.currentTime + .01, lvl = Math.min(1.5, sndGain()) * LOUD.finished; [[0, 130.81, .13, .16, .13], [0, 261.63, .04, .16, .11], [.1, 659.25, .075, .004, .17], [.1, 659.25 * 2.76, .016, .003, .07], [.17, 783.99, .07, .004, .17], [.17, 783.99 * 2.76, .014, .003, .07], [.25, 1046.5, .075, .004, .2], [.25, 1046.5 * 2.76, .013, .003, .07]].forEach(([dt, f, peak, rise, len]) => { const o = ac.createOscillator(), g = ac.createGain(), t = t0 + dt; o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak * lvl, t + rise); g.gain.setTargetAtTime(0, t + rise, len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + rise + len * 7); }); }
   /* the two soft sounds for a keyboard shortcut that did something (part 2). Both ease in with no hard start and nothing bright, so they read as part of the meadow and not as an alert.
      Esc, which closes or leaves something: one low, round tone that slides down a little and fades in under half a second.
      A shortcut letter (F, C, T, R, M, Delete over a plant), which switches something: a lighter, shorter tap, higher up, that lifts slightly and is gone in a fifth of a second.
      They follow the loudness slider and nothing else: M, the sound button and the music button are for the nature sounds and the music, and leave these little sounds alone. Slider at zero is the only thing that silences them. */
-  function softKey(tap) { if (!(SND.vol > 0)) return; wake(() => softKeyNow(tap)); }
+  function softKey(tap) { if (!(SND.vol > 0) || !byHim('key')) return; wake(() => softKeyNow(tap)); }
   function softKeyNow(tap) { const t = ac.currentTime + .01, o = ac.createOscillator(), g = ac.createGain(), lvl = Math.min(1.5, sndGain()) * (tap ? LOUD.letter : LOUD.esc);
     o.type = 'sine'; g.gain.setValueAtTime(0, t);
     if (tap) { o.frequency.setValueAtTime(587, t); o.frequency.exponentialRampToValueAtTime(622, t + .09); g.gain.linearRampToValueAtTime(.04 * lvl, t + .014); g.gain.exponentialRampToValueAtTime(.0001, t + .2); }
@@ -39,7 +44,7 @@
              The hum and the landing note are left to ring out by themselves (about a second in all). The first build faded them in so late and shut them off so fast that it sounded cut short.
      Same rule as the key sounds above: they follow the loudness slider only, and keep playing when M has muted the nature sounds and the music. */
   let sfxAt = 0;
-  function sfx(kind) { if (!(SND.vol > 0)) return; const now = performance.now(); if (kind === 'tick' && now - sfxAt < 70) return; sfxAt = now; wake(() => sfxNow(kind)); }
+  function sfx(kind) { if (!(SND.vol > 0) || !byHim(kind)) return; const now = performance.now(); if (kind === 'tick' && now - sfxAt < 70) return; sfxAt = now; wake(() => sfxNow(kind)); }
   function sfxNow(kind) {
     const t0 = ac.currentTime + .005, lvl = Math.min(1.5, sndGain()) * LOUD[kind];
     const tone = (at, f0, f1, glide, peak, rise, end) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f0, at); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, at + glide);

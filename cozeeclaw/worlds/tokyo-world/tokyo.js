@@ -65,7 +65,7 @@
     sp.key = 'term-' + w.id; if (used) used.add(idOf(sp)); return TSPEC[w.id] = sp; }
   function pollTerms() { fetch('/api/terms').then(r => r.json()).then(d => { const prev = {}; TERMS.forEach(w => { prev[w.id] = w; }); TERMS = d.windows || [];
       Object.keys(TCH).forEach(id => { if (!TERMS.some(w => w.id === id) && d.windows) { delete TCH[id]; delete TSPEC[id]; } }); save('tokyo-termchar', TCH);
-      TERMS.forEach(w => { const p = prev[w.id]; if (p && !termDone(p) && termDone(w)) { const o = slots['term|' + w.id]; if (o) { o.pop = 1; o.hop = 1; } if (UI.sfx) UI.sfx('click'); } }); })
+      TERMS.forEach(w => { const p = prev[w.id]; if (p && !termDone(p) && termDone(w)) { const o = slots['term|' + w.id]; if (o) { o.pop = 1; o.hop = 1; } } }); })      // no sound: a Terminal finishing is not his click (Jam 05ac87ac)
       .catch(() => {}).finally(() => setTimeout(pollTerms, 4000)); }
   function claimed() { const seen = new Set(); let ch = false;      // each character belongs to one chat at most; a second chat holding the same one lets go
     live().forEach(c => { const k = MAP[c.id]; if (!k) return; if (!charOf(k) || seen.has(k)) { delete MAP[c.id]; ch = true; } else seen.add(k); }); if (ch) saveMap(); return seen; }
