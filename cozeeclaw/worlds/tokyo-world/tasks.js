@@ -107,6 +107,9 @@
     .tt-say small { display:block; color:#8e9bc4; font-weight:600; font-size:11px; margin-top:3px; }
     .tt-why { grid-column:1 / -1; font-size:12px; color:#9fdcff; font-weight:700; }
     .tt-why b { color:#7dd3ff; }
+    .tt-full { grid-column:1 / -1; display:flex; }
+    .tt-full button { all:unset; cursor:pointer; padding:5px 12px; border-radius:999px; background:#34d399; color:#04281a; font-weight:800; font-size:12px; }
+    .tt-full button:hover { filter:brightness(1.1); }
     .tt-src { grid-column:1 / -1; font-size:11px; color:#7f8bb0; font-weight:700; }
     .tt-prev { font-size:12px; color:#8e9bc4; margin-top:6px; }`;
   document.head.append(css);
@@ -138,11 +141,15 @@
   const srcName = s => s.kind === 'chat' ? ((s.who ? s.who + ' · ' : '') + (s.name || 'Chat')) : (s.name || 'Terminal');
   const chipOf = (a, i, id) => `<button type="button" class="tt-act${a.ok === false ? ' tt-fail' : ''}" data-id="${esc(id)}" data-a="${i}" title="See the full ${esc(a.kind)}">${ICON[a.svc] || '•'} ${esc(a.verb)} ${esc(a.kind)}${a.to ? ' → ' + esc(a.to) : ''}${a.ok === false ? ' (failed)' : ''}</button>`;
 
+  /* 💬 one click from a task straight into its whole chat (Jam 15fc3d33: "open full chat should be right there, one click") */
+  const fullBtn = x => { const s = x.src || {}; return s.kind === 'chat' && s.chat ? `<div class="tt-full"><button type="button" data-full="${esc(x.id)}" title="Open this whole chat in the side panel and keep going">💬 Open full chat</button></div>`
+    : s.kind === 'terminal' && s.live && s.wid ? `<div class="tt-full"><button type="button" data-full="${esc(x.id)}" title="Bring this Terminal window to the front">⌨ Open the Terminal window</button></div>` : ''; };
   function rowHtml(x, why) { const did = x.check && x.check.did ? x.check.did : (x.reply || (x.status === 'working' ? 'Still working on it…' : '')); const acts = x.acts || [];
     return `<div class="tt-row${ok(x) ? ' tt-ok' : bad(x) ? ' tt-bad' : ''}" data-id="${esc(x.id)}" role="button" tabindex="0">
       <div class="tt-ask"><small>You asked</small>${esc(x.ask || '(no words)')}</div><div class="tt-when">${esc(ago(x.at))}<br>${badge(x)}</div>
       ${did ? `<div class="tt-did"><small>It did</small>${esc(did)}</div>` : ''}
       ${acts.length ? `<div class="tt-acts">${acts.map((a, i) => chipOf(a, i, x.id)).join('')}</div>` : ''}
+      ${fullBtn(x)}
       ${x.dupes ? `<div class="tt-warn">⚠ You asked this in ${x.dupes + 1} windows</div>` : ''}
       ${why !== undefined ? `<div class="tt-src">${x.src && x.src.kind === 'chat' ? '💬' : '⌨'} ${esc(srcName(x.src || {}))}</div>${why ? `<div class="tt-why"><b>Why this one:</b> ${esc(why)}</div>` : ''}` : ''}</div>`; }
 
@@ -249,6 +256,7 @@
     const ch = t.closest('[data-show]'); if (ch) { S.show = ch.dataset.show; return render(); }
     const lk = t.closest('a[data-link]'); if (lk) { e.preventDefault(); window.open(lk.href, '_blank'); return; }
     const ow = t.closest('[data-openw]'); if (ow) { const x = S.list.find(y => y.id === ow.dataset.openw); if (x) openSrc(x.src); return; }
+    const fb = t.closest('[data-full]'); if (fb) { const id = fb.dataset.full, x = S.list.find(y => y.id === id) || (S.sr && S.sr.matches.find(y => y.id === id)); if (x) openSrc(x.src); return; }
     const ac = t.closest('.tt-act'); if (ac) return openTask(ac.dataset.id, +ac.dataset.a);
     const cp = t.closest('[data-cp]'); if (cp && S.d) { copy(S.d.acts[+cp.dataset.cp].text || ''); cp.textContent = 'Copied'; return; }
     if (t.closest('[data-resume]') && S.d) { copy('cd ' + JSON.stringify(S.d.src.cwd || '~') + ' && ' + S.d.resume); t.closest('[data-resume]').textContent = 'Copied'; return; }
@@ -256,7 +264,7 @@
     if (t.closest('[data-openc]') && S.d) return openSrc(S.d.src);
     if (t.closest('[data-recheck]') && S.d) { const id = S.d.id; fetch('/api/taskcheck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).then(() => { S.d.check = null; renderDetail(); pollCheck(id, 0); }); return; }
     const row = t.closest('.tt-row'); if (row) openTask(row.dataset.id); });
-  function openSrc(s) { if (!s) return; if (s.kind === 'chat' && s.chat) { show(false); UI.open({ kind: 'chat', id: s.chat }); return; }
+  function openSrc(s) { if (!s) return; if (s.kind === 'chat' && s.chat) { show(false); UI.open({ kind: 'chat', id: s.chat, panel: true }); return; }
     if (s.wid) fetch('/api/termact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: s.wid, act: 'show' }) }).catch(() => {}); }
 
   setTimeout(load, 4000); setInterval(() => { if (pane.hidden) load(); }, 120000);      /* keeps the ❌ count on the button fresh */
